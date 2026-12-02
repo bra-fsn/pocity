@@ -1,0 +1,6 @@
+services:
+  web:
+    build: .
+    ports:
+      - "${PORT:-8091}:80"
+    restart: "no"
