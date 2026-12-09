@@ -3,4 +3,8 @@ services:
     build: .
     ports:
       - "${PORT:-8091}:80"
+    volumes:
+      # Dev loop: edits under web/ show up on reload without rebuilding.
+      # nginx.conf changes still need `docker compose up -d --build`.
+      - ./web:/usr/share/nginx/html:ro
     restart: "no"

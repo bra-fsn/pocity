@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>HUD demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    body { background: linear-gradient(160deg, #9fd3a0, #7bb7d9 60%, #c9e2b3); }
+    #view { background: repeating-linear-gradient(45deg, rgba(255,255,255,.08) 0 40px, rgba(0,0,0,.03) 40px 80px); }
+    #demo-bar { position: fixed; top: 190px; left: 12px; z-index: 3; display: grid; gap: 6px; }
+    #demo-bar button { padding: 6px 10px; border-radius: 10px; border: 0; cursor: pointer; font: inherit; font-size: 12px; }
+  </style>
+</head>
+<body data-mode="city">
+  <canvas id="view"></canvas>
+  <div id="demo-markup"></div>
+  <div id="demo-bar">
+    <button id="d-mode">Toggle globe/city</button>
+    <button id="d-plot">New plot</button>
+    <button id="d-steep">Steep plot</button>
+    <button id="d-rival">Rival plot</button>
+    <button id="d-load">Fake loading</button>
+  </div>
+  <script type="module">
+    import { createGameState } from "/js/game/state.js";
+    import { createHud } from "/js/game/hud.js";
+
+    // Reuse the real HUD markup from index.html (everything inside #hud).
+    const html = await (await fetch("/index.html")).text();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    document.getElementById("demo-markup").append(doc.getElementById("hud"));
+
+    const game = createGameState();
+    const hud = createHud({ game });
+    hud.setCity("Budapest");
+    hud.setMode(new URLSearchParams(location.search).get("mode") || "city");
+    hud.onTool((t) => hud.toast(`Tool: ${t}`, "info"));
+    hud.onPlotStateChange((id, st) => console.log("plot state", id, st));
+    document.getElementById("coords").textContent = "47.50°N 19.04°E";
+    document.getElementById("elev").textContent = "Elev 112 m";
+    document.getElementById("relief").textContent = "Relief ×1";
+    const sel = document.getElementById("place");
+    sel.innerHTML = "<option>Budapest</option><option>Grand Canyon</option>";
+    const zoom = document.getElementById("zoom"); zoom.min = 0; zoom.max = 10; zoom.step = 0.01; zoom.value = 6;
+    document.getElementById("status").textContent = "";
+
+    let n = 0;
+    const mk = (o) => ({ id: `w${++n}`, area_m2: 412, height_m: 9, slope_deg: 2.1, buildable: true, kind: "house", name: "Gyöngyvirág utca", housenumber: "14", ...o });
+    window.hud = hud; window.game = game; window.mk = mk;
+    hud.showPlot(mk());
+    document.getElementById("d-plot").onclick = () => hud.showPlot(mk({ name: undefined, housenumber: undefined, kind: "land" }));
+    document.getElementById("d-steep").onclick = () => hud.showPlot(mk({ slope_deg: 24, buildable: false }));
+    document.getElementById("d-rival").onclick = async () => { let p, v; do { p = mk(); v = await game.getPlot(p); } while (v.status !== "rival"); hud.showPlot(p); };
+    document.getElementById("d-mode").onclick = () => hud.setMode(document.body.dataset.mode === "city" ? "globe" : "city");
+    document.getElementById("d-load").onclick = () => { hud.setStats({ chunks: 4, loading: 3 }); setTimeout(() => hud.setStats({ chunks: 7, loading: 0 }), 3000); };
+  </script>
+</body>
+</html>

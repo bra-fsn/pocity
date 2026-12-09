@@ -12,7 +12,7 @@ Docker only — nothing is installed on the host.
 make
 ```
 
-Then open http://localhost:8091. Stop the server with Ctrl-C, or `make down` from another shell.
+Then open http://localhost:8091. `web/` is bind-mounted, so edits show on reload; `nginx.conf` changes need `docker compose up -d --build`. Stop the server with Ctrl-C, or `make down` from another shell.
 
 `PORT=8090 make` serves on another host port. The first launch builds an image that downloads Three.js and the Natural Earth water layers, then proxies elevation tiles from AWS Open Data (cached inside the container).
 

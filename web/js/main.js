@@ -9,15 +9,25 @@ import {
   latToTileY,
   lonToTileX,
   orthoSizeFor,
+  STREET_BLEND_LEN,
+  STREET_BLEND_START,
   tileXToLon,
   verticalScale,
   wrapLon,
 } from "./coords.js";
 import { createFeatures } from "./features.js";
-import { createOsm } from "./osm.js";
+import { createCity } from "./city/chunks.js";
 import { createTerrain } from "./terrain.js";
+import { createGameState } from "./game/state.js";
+import { createHud } from "./game/hud.js";
 
 const PLACES = [
+  ["Budapest — Parliament", 19.0457, 47.5071, 15.5],
+  ["Manhattan — Midtown", -73.9857, 40.758, 15.5],
+  ["Paris — Eiffel Tower", 2.2945, 48.8584, 15.5],
+  ["San Francisco — Downtown", -122.401, 37.7899, 15.5],
+  ["Tokyo — Shinjuku", 139.7005, 35.69, 15.5],
+  ["Monaco", 7.4246, 43.7384, 15.7],
   ["World", 12, 18, 2],
   ["Mid-Atlantic Ridge", -33, 26, 4.7],
   ["Mariana Trench", 142.6, 12.2, 5.4],
@@ -31,6 +41,7 @@ const PLACES = [
   ["Grand Canyon", -112.14, 36.2, 10.3],
   ["East Africa", 35.6, 0.4, 6.4],
   ["Csömör", 19.2215, 47.5606, 16.55],
+  ["Pilisvörösvár", 18.9106, 47.6139, 16.55],
 ];
 
 const POLAR = Math.acos(1 / Math.sqrt(3));
@@ -45,13 +56,15 @@ const placeSelect = document.querySelector("#place");
 const compass = document.querySelector("#compass");
 const veil = document.querySelector("#veil");
 
+const START = PLACES[0];
 const view = {
-  lon: 12,
-  lat: 18,
-  zoom: 2,
+  lon: START[1],
+  lat: START[2],
+  zoom: START[3],
   azimuth: Math.PI / 4,
 };
 
+const timing = { chunkAdded: 0, firstChunk: 0, firstTick: 0 }; // ms since navigation start
 let fly = null;
 let spin = null;
 
@@ -63,7 +76,8 @@ const scene = new THREE.Scene();
 scene.background = skyTexture();
 
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
-scene.add(new THREE.HemisphereLight(0xd7ecff, 0x8d7b64, 0.72));
+const hemi = new THREE.HemisphereLight(0xd7ecff, 0x8d7b64, 0.72);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff6ea, 1.65);
 sun.position.set(-0.62, 1.05, -0.42);
 scene.add(sun);
@@ -83,17 +97,24 @@ scene.add(voidSea);
 
 const terrain = createTerrain(scene);
 const features = createFeatures(scene);
-const osm = createOsm(scene);
+const city = createCity({ renderer, scene, camera, terrain, sun, lights: { hemi, fill } });
 let featuresReady = false;
 let featuresError = "";
-features.ready.then(
-  () => {
-    featuresReady = true;
-  },
-  (err) => {
-    featuresError = err?.message || "Water data failed to load";
-  },
-);
+let featuresRequested = false;
+// Rivers, lakes and sea names are only needed by globe mode, so they are
+// fetched the first time the globe is shown, not on the city start path.
+function requestFeatures() {
+  if (featuresRequested) return;
+  featuresRequested = true;
+  features.ensureLoaded().then(
+    () => {
+      featuresReady = true;
+    },
+    (err) => {
+      featuresError = err?.message || "Water data failed to load";
+    },
+  );
+}
 
 const raycaster = new THREE.Raycaster();
 const sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -107,6 +128,7 @@ for (const [name] of PLACES) {
   opt.textContent = name;
   placeSelect.append(opt);
 }
+placeSelect.value = START[0];
 zoomSlider.min = String(MIN_ZOOM);
 zoomSlider.max = String(MAX_ZOOM);
 zoomSlider.step = "0.01";
@@ -141,7 +163,7 @@ function frameState() {
     dataZoom,
     aspect,
     orthoSize,
-    verticalScale: verticalScale(zoom),
+    verticalScale: verticalScale(zoom, view.lat),
     halfReach: Math.hypot((orthoSize / 2) * Math.sqrt(3), (orthoSize / 2) * aspect) + 2.6,
     cx: lonToTileX(view.lon, dataZoom),
     cy: latToTileY(view.lat, dataZoom),
@@ -149,7 +171,18 @@ function frameState() {
   };
 }
 
+function focusHeight(state) {
+  // Street level sits hundreds of meters above the sea. Aim there once the
+  // view is a neighborhood, so a house is not clipped off the top of the frame.
+  const x = Math.min(1, Math.max(0, (state.zoom - STREET_BLEND_START) / STREET_BLEND_LEN));
+  const blend = x * x * (3 - 2 * x);
+  if (blend <= 0) return 0;
+  const meters = Math.max(0, terrain.sample(state.lon, state.lat) || 0);
+  return (meters / 9000) * state.verticalScale * blend;
+}
+
 function updateCamera(state) {
+  const ground = focusHeight(state);
   camera.position
     .set(
       Math.sin(POLAR) * Math.sin(view.azimuth),
@@ -157,8 +190,10 @@ function updateCamera(state) {
       Math.sin(POLAR) * Math.cos(view.azimuth),
     )
     .multiplyScalar(120);
+  camera.position.y += ground;
   camera.up.set(0, 1, 0);
-  camera.lookAt(0, 0, 0);
+  camera.lookAt(0, ground, 0);
+  sea.constant = -ground;
   const h = state.orthoSize / 2;
   camera.left = -h * state.aspect;
   camera.right = h * state.aspect;
@@ -168,11 +203,18 @@ function updateCamera(state) {
   camera.updateMatrixWorld();
 }
 
+let sizeKey = "";
 function resize() {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   if (w === 0 || h === 0) return;
+  // Resizing clears the canvas, so only do it when something changed.
+  const key = `${w}x${h}@${window.devicePixelRatio}`;
+  if (key === sizeKey) return;
+  sizeKey = key;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.setSize(w, h, false);
+  needsRender = true;
 }
 
 function groundOffset(clientX, clientY) {
@@ -257,28 +299,107 @@ function updateHud(state) {
   north.set(0, 0, -1).transformDirection(camera.matrixWorldInverse);
   compass.style.transform = `rotate(${Math.atan2(north.x, north.y)}rad)`;
   if (featuresError) statusEl.textContent = featuresError;
-  else if (!featuresReady) statusEl.textContent = "Loading rivers, lakes, and sea names…";
-  else if (osm.status) statusEl.textContent = osm.status;
+  else if (featuresRequested && !featuresReady) statusEl.textContent = "Loading rivers, lakes, and sea names…";
+  else if (city.busy) statusEl.textContent = "Building the city…";
   else if (terrain.loading) statusEl.textContent = `Loading terrain · ${terrain.loading} tiles`;
   else statusEl.textContent = "";
-  if (terrain.revision > 0) veil.classList.add("hide");
+  if (terrain.revision > 0 || city.loaded > 0) veil.classList.add("hide");
+  if (!city.lodGround) requestFeatures();
+  syncHud(state);
+}
+
+// ---- game + HUD ------------------------------------------------------------
+const CITY_FACTOR = { Budapest: 1, "New York": 3, Manhattan: 3, Paris: 2.5, "San Francisco": 2.5, Tokyo: 2.5, Monaco: 5 };
+let cityFactor = 1;
+const game = createGameState();
+const hud = createHud({ game });
+hud.onPlotStateChange((id, st) => {
+  city.setPlotState(id, st === "bidding" ? "bid" : st);
+  needsRender = true;
+});
+city.onPlotsChanged((plots) => {
+  if (!timing.chunkAdded) timing.chunkAdded = Math.round(performance.now());
+  hud.syncPlots(plots, { cityFactor });
+});
+// Escape/close on the card clears the selection outline.
+const plotCard = document.querySelector("#plot");
+let selectedId = "";
+let hudMode = "";
+let hudCity = "";
+let lastHudSlow = 0;
+
+function selectPlot(plot) {
+  selectedId = plot ? plot.id : "";
+  city.setSelected(selectedId);
+  if (plot) hud.showPlot(plot, { cityFactor });
+  else hud.hidePlot();
+  needsRender = true;
+}
+
+function syncHud(state) {
+  const mode = city.active ? "city" : "globe";
+  if (mode !== hudMode) {
+    hudMode = mode;
+    hud.setMode(mode);
+    if (mode === "globe" && !city.lodActive) hud.setCity("Earth");
+  }
+  if (!city.lodActive && hudCity !== "Earth") {
+    hudCity = "Earth";
+    hud.setCity("Earth");
+  }
+  if (selectedId && plotCard.hidden) {
+    selectedId = "";
+    city.setSelected("");
+    needsRender = true;
+  }
+  const now = performance.now();
+  if (now - lastHudSlow > 600) {
+    lastHudSlow = now;
+    hud.setStats(city.stats());
+    if (city.lodActive) {
+      const name = city.placeName();
+      if (name) {
+        if (name !== hudCity) {
+          hudCity = name;
+          hud.setCity(name);
+        }
+        const f = CITY_FACTOR[name] ?? 1.5;
+        if (f !== cityFactor) {
+          cityFactor = f;
+          hud.setCityFactor(f);
+        }
+      }
+    }
+  }
 }
 
 const pointers = new Map();
 let drag = null;
+let press = null;
+
+function beginDrag(e) {
+  spin = null;
+  if (e.button === 2 || e.shiftKey) {
+    canvas.classList.add("turning");
+    return { mode: "spin", x: e.clientX, azimuth: view.azimuth };
+  }
+  const state = frameState();
+  updateCamera(state);
+  const hitPt = groundOffset(e.clientX, e.clientY);
+  return hitPt ? { mode: "pan", anchor: lonLatAt(hitPt, state) } : null;
+}
 
 canvas.addEventListener("pointerdown", (e) => {
+  if (e.button === 0 && !e.shiftKey) press = { id: e.pointerId, x: e.clientX, y: e.clientY };
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   try { canvas.setPointerCapture(e.pointerId); } catch { /* already released */ }
   fly = null;
   if (pointers.size >= 2) {
     drag = null;
+    canvas.classList.remove("turning");
     return;
   }
-  const state = frameState();
-  updateCamera(state);
-  const hitPt = groundOffset(e.clientX, e.clientY);
-  drag = hitPt ? { anchor: lonLatAt(hitPt, state) } : null;
+  drag = beginDrag(e);
 });
 
 canvas.addEventListener("pointermove", (e) => {
@@ -309,6 +430,10 @@ canvas.addEventListener("pointermove", (e) => {
     return;
   }
   if (!drag) return;
+  if (drag.mode === "spin") {
+    view.azimuth = drag.azimuth - (e.clientX - drag.x) * 0.007;
+    return;
+  }
   const state = frameState();
   updateCamera(state);
   const hitPt = groundOffset(e.clientX, e.clientY);
@@ -316,19 +441,38 @@ canvas.addEventListener("pointermove", (e) => {
 });
 
 function endPointer(e) {
+  if (press && e.pointerId === press.id && e.button === 0) {
+    const dx = e.clientX - press.x;
+    const dy = e.clientY - press.y;
+    const at = press;
+    press = null;
+    if (dx * dx + dy * dy < 36) {
+      const state = frameState();
+      updateCamera(state);
+      if (city.active) {
+        const rect = canvas.getBoundingClientRect();
+        ndc.x = ((at.x - rect.left) / rect.width) * 2 - 1;
+        ndc.y = -((at.y - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(ndc, camera);
+        selectPlot(city.pickRay(raycaster.ray));
+      }
+    }
+  }
   pointers.delete(e.pointerId);
   if (pointers.size < 2) delete canvas.dataset.pinch;
   drag = null;
+  canvas.classList.remove("turning");
   if (pointers.size === 1) {
     const [p] = [...pointers.values()];
     const state = frameState();
     updateCamera(state);
     const hitPt = groundOffset(p.x, p.y);
-    drag = hitPt ? { anchor: lonLatAt(hitPt, state) } : null;
+    drag = hitPt ? { mode: "pan", anchor: lonLatAt(hitPt, state) } : null;
   }
 }
 canvas.addEventListener("pointerup", endPointer);
 canvas.addEventListener("pointercancel", endPointer);
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
@@ -377,11 +521,34 @@ function rotateView() {
     dur: 340,
   };
 }
-document.querySelector("#rotate").addEventListener("click", rotateView);
+
+const rotateBtn = document.querySelector("#rotate");
+let compassDrag = null;
+rotateBtn.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  compassDrag = { x: e.clientX, azimuth: view.azimuth, moved: false };
+  spin = null;
+  fly = null;
+  try { rotateBtn.setPointerCapture(e.pointerId); } catch { /* already released */ }
+  e.preventDefault();
+});
+rotateBtn.addEventListener("pointermove", (e) => {
+  if (!compassDrag) return;
+  const dx = e.clientX - compassDrag.x;
+  if (Math.abs(dx) > 4) compassDrag.moved = true;
+  view.azimuth = compassDrag.azimuth - dx * 0.01;
+});
+rotateBtn.addEventListener("pointerup", () => {
+  if (compassDrag && !compassDrag.moved) rotateView();
+  compassDrag = null;
+});
+rotateBtn.addEventListener("pointercancel", () => { compassDrag = null; });
 
 window.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
   if (e.key === "r" || e.key === "R") rotateView();
+  else if (e.key === "[" || e.key === "q" || e.key === "Q") view.azimuth -= 0.08;
+  else if (e.key === "]" || e.key === "e" || e.key === "E") view.azimuth += 0.08;
   else if (e.key === "+" || e.key === "=") view.zoom = Math.min(MAX_ZOOM, view.zoom + 0.18);
   else if (e.key === "-" || e.key === "_") view.zoom = Math.max(MIN_ZOOM, view.zoom - 0.18);
   else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
@@ -399,8 +566,25 @@ window.addEventListener("keydown", (e) => {
 
 window.addEventListener("resize", resize);
 
+// Handy for the console and for the game layer: window.pocity.city etc.
+window.pocity = {
+  city, scene, camera, renderer, terrain, view, game, hud, timing,
+  // Renders in the last 2 s (idle should read ~0 after the water settles) and total.
+  stats: () => ({ renders, rendersLast2s: fpsWin.filter((t) => performance.now() - t < 2000).length, ...city.stats() }),
+};
+
+let needsRender = true;
+let lastSig = "";
+let lastRevision = -1;
+let lastFeaturesReady = false;
+let busyUntil = 0;
+let lastActive = 0;
+let renders = 0;
+const fpsWin = [];
+
 function tick(now) {
   requestAnimationFrame(tick);
+  if (!timing.firstTick) timing.firstTick = Math.round(performance.now());
   stepMotion(now);
   resize();
   const state = frameState();
@@ -408,13 +592,44 @@ function tick(now) {
   voidSea.scale.set(span, span, 1);
   voidSea.position.y = (-12000 / 9000) * state.verticalScale - 0.02;
   updateCamera(state);
+  city.update(state);
+  state.cityActive = city.lodGround;
+  state.terrainDrop = city.terrainDrop;
   terrain.update(state);
   features.update(state, terrain);
-  osm.update(state, terrain);
   updateHud(state);
+
+  const sig = `${view.lon}|${view.lat}|${view.zoom}|${view.azimuth}|${state.aspect}|${state.canvasHeight}|${city.active}`;
+  if (sig !== lastSig) {
+    lastSig = sig;
+    needsRender = true;
+  }
+  if (terrain.revision !== lastRevision || featuresReady !== lastFeaturesReady) {
+    lastRevision = terrain.revision;
+    lastFeaturesReady = featuresReady;
+    busyUntil = now + 600; // features resample their heights a moment later
+  }
+  if (terrain.loading || now < busyUntil) needsRender = true;
+  const d = city.takeDirty(now, now - lastActive < 8000);
+  if (d === 2) needsRender = true;
+  if (needsRender) lastActive = now;
+  else if (d === 1) needsRender = true; // water shimmer only, for a few seconds after the last change
+  if (!needsRender) return;
+  needsRender = false;
   renderer.render(scene, camera);
+  if (!timing.firstChunk && city.loaded > 0) timing.firstChunk = Math.round(performance.now());
+  renders++;
+  fpsWin.push(now);
+  while (fpsWin.length && now - fpsWin[0] > 2000) fpsWin.shift();
 }
 
+if (renderer.getContext()) {
+  // Queue the first city chunks now instead of waiting for the first animation
+  // frame, which the browser may hold back (fonts, first paint, hidden tab).
+  const first = frameState();
+  updateCamera(first);
+  city.update(first);
+}
 if (!renderer.getContext()) {
   veil.classList.add("hide");
   statusEl.textContent = "WebGL is not available in this browser.";

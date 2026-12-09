@@ -9,6 +9,11 @@ export const MAX_DATA_Z = 15;
 export const BASE_TILES = 2.05;
 export const MAX_LAT = 85.05112878;
 const EQUATOR_M = 40075016.686;
+// Relief blends from the world scale to true metres over this zoom range.
+// City mode starts at 13.5, so the blend is mostly done by then.
+export const STREET_BLEND_START = 12.9;
+export const STREET_BLEND_LEN = 1.2;
+
 
 export function dataZoomFor(zoom) {
   const z = Math.round(zoom);
@@ -27,15 +32,30 @@ export function reliefFraction(zoom) {
   return 0.11 + t * t * 0.48;
 }
 
-export function verticalScale(zoom) {
-  return orthoSizeFor(zoom) * reliefFraction(zoom);
+function fade(t) {
+  const x = Math.min(1, Math.max(0, t));
+  return x * x * (3 - 2 * x);
 }
 
-export function exaggeration(zoom, latDeg) {
-  const dz = dataZoomFor(zoom);
-  const metersPerTile = (EQUATOR_M * Math.cos((latDeg * Math.PI) / 180)) / 2 ** dz;
-  const trueHeight = 9000 / metersPerTile;
-  return verticalScale(zoom) / trueHeight;
+// Relief exaggeration is a single monotone curve: the old globe relief at
+// low zoom, easing into 1.35x true height (street scale) and staying there.
+// A smooth maximum of the two replaces the old blend, which dipped to ~0.5x
+// around zoom 13 before climbing back to 1.35x.
+export const STREET_EXAGGERATION = 1.35;
+const SOFT = 0.35;
+function metersPerTile(zoom, latDeg) {
+  return (EQUATOR_M * Math.cos((latDeg * Math.PI) / 180)) / 2 ** dataZoomFor(zoom);
+}
+
+export function exaggeration(zoom, latDeg = 45) {
+  const mpt = metersPerTile(zoom, latDeg);
+  const baseEx = (orthoSizeFor(zoom) * reliefFraction(zoom) * mpt) / 9000;
+  const d = baseEx - STREET_EXAGGERATION;
+  return 0.5 * (baseEx + STREET_EXAGGERATION + Math.sqrt(d * d + SOFT * SOFT));
+}
+
+export function verticalScale(zoom, latDeg = 45) {
+  return (exaggeration(zoom, latDeg) * 9000) / metersPerTile(zoom, latDeg);
 }
 
 export function mercatorY(latDeg) {

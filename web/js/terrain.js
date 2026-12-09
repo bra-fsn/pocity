@@ -201,15 +201,17 @@ export function createTerrain(scene) {
     return out;
   }
 
-  function place(rec, spots, verticalScale, dataZoom) {
+  function place(rec, spots, verticalScale, dataZoom, dropY) {
     const groups = [rec.group, ...rec.clones];
     while (groups.length < spots.length) groups.push(ensureClone(rec));
     const showWater = rec.water && rec.z === dataZoom;
     for (let i = 0; i < groups.length; i++) {
       const g = groups[i];
       if (i < spots.length) {
-        g.visible = true;
-        g.position.set(spots[i].x, 0, spots[i].z);
+        // City mode: the coarse world underlay is hidden and fine tiles sink
+        // below the city ground, which is the visible surface.
+        g.visible = !(dropY > 0 && rec.z === BASE_Z && dataZoom !== BASE_Z);
+        g.position.set(spots[i].x, -dropY, spots[i].z);
         g.scale.set(spots[i].s, verticalScale, spots[i].s);
         const sheet = g.children[1];
         if (sheet) sheet.visible = showWater;
@@ -303,7 +305,7 @@ export function createTerrain(scene) {
       for (const rec of tiles.values()) {
         if (rec.z !== dataZoom && rec.z !== BASE_Z) continue;
         const spots = spotsFor(rec, cx, cy, dataZoom, limit);
-        place(rec, spots, view.verticalScale, dataZoom);
+        place(rec, spots, view.verticalScale, dataZoom, ((view.terrainDrop || 0) / 9000) * view.verticalScale);
       }
     },
   };

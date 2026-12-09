@@ -2,54 +2,92 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Pocket City — Isometric Earth</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Pocket City</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <!-- Non-blocking: a plain stylesheet link holds back module execution and first paint until Google answers. -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" media="print" onload="this.media='all'" />
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" /></noscript>
   <link rel="stylesheet" href="/css/app.css" />
 </head>
-<body>
+<body data-mode="globe">
   <canvas id="view"></canvas>
   <div id="veil" role="status">Raising the relief…</div>
 
-  <header class="panel">
-    <p class="kicker">Pocket City</p>
-    <h1>Isometric Earth</h1>
-    <p class="hint">Drag to travel · scroll to zoom · zoom in for streets and house numbers</p>
-  </header>
+  <!-- Everything below is HUD chrome. hud.js fills #hud-top, #hud-tools, #hud-toasts, #hud-stats and #plot's body. -->
+  <div id="hud" class="hud">
+    <div id="hud-top" class="hud-top"></div>
 
-  <section class="panel readout" aria-live="polite">
-    <span id="coords">—</span>
-    <span id="elev">—</span>
-    <span id="relief">—</span>
-  </section>
+    <section class="panel readout" aria-live="polite">
+      <span id="coords">—</span>
+      <span id="elev">—</span>
+      <span id="relief">—</span>
+    </section>
 
-  <section class="panel controls">
-    <label>
-      Place
-      <select id="place"></select>
-    </label>
-    <label class="zoom">
-      Zoom
-      <input id="zoom" type="range" />
-    </label>
-    <button id="rotate" type="button" title="Rotate the view a quarter turn (R)">
-      <svg id="compass" viewBox="0 0 64 64" width="34" height="34" aria-hidden="true">
-        <circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="1.6"></circle>
-        <polygon points="32,11 37,33 32,29 27,33" fill="#9d3428"></polygon>
-        <polygon points="32,53 27,33 32,37 37,33" fill="currentColor"></polygon>
-      </svg>
-      <span>North</span>
-    </button>
-  </section>
+    <div id="hud-toasts" class="toasts" aria-live="polite"></div>
+    <div id="hud-stats" class="stats-pill" hidden></div>
 
-  <footer class="panel">
-    <p id="status"></p>
-    <p class="attr">
-      Elevation and bathymetry: AWS Terrain Tiles (GMTED2010, ETOPO1, SRTM).
-      Rivers, lakes, and sea names: Natural Earth.
-      Streets and buildings: © OpenStreetMap contributors.
-      Relief is exaggerated so the landform stays readable.
+    <!-- Right-edge view controls: compass + zoom rail -->
+    <section class="panel controls">
+      <button id="rotate" class="round-btn" type="button" title="Drag to turn the view, or click for a quarter turn (R)">
+        <svg id="compass" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
+          <circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="3"></circle>
+          <polygon points="32,9 38,33 32,29 26,33" fill="#e5534b"></polygon>
+          <polygon points="32,55 26,33 32,37 38,33" fill="currentColor"></polygon>
+        </svg>
+      </button>
+      <input id="zoom" class="zoom" type="range" aria-label="Zoom" />
+    </section>
+
+    <!-- Place list popover (opened from the map button) -->
+    <section id="place-pop" class="panel popover place-pop" hidden>
+      <label>
+        <span class="pop-title">Fly to</span>
+        <select id="place"></select>
+      </label>
+    </section>
+
+    <!-- Settings popover -->
+    <section id="settings-pop" class="panel popover settings-pop" hidden>
+      <span class="pop-title">Settings</span>
+      <button id="reset-game" class="btn btn-danger" type="button">Reset progress</button>
+      <p class="attr attr-full"></p>
+    </section>
+
+    <!-- Plot card (bottom-left on desktop, bottom sheet on phones) -->
+    <section id="plot" class="panel plot" hidden>
+      <div class="plot-head">
+        <p class="kicker" id="plot-kicker">Plot</p>
+        <span id="plot-chip" class="chip"></span>
+        <button id="plot-close" class="round-btn small" type="button" aria-label="Close"></button>
+      </div>
+      <h2 id="plot-title">Unclaimed land</h2>
+      <p id="plot-where"></p>
+      <div id="plot-stats" class="plot-stats"></div>
+      <p id="plot-meta"></p>
+      <div id="plot-price" class="plot-price"></div>
+      <div id="plot-bidbox" class="bidbox">
+        <div class="bid-row">
+          <input id="plot-bid" type="text" inputmode="numeric" autocomplete="off" aria-label="Bid amount" />
+          <button id="bid-10" class="btn btn-quick" type="button">+10%</button>
+          <button id="bid-25" class="btn btn-quick" type="button">+25%</button>
+        </div>
+      </div>
+      <p id="plot-note" class="plot-note"></p>
+      <div class="plot-actions">
+        <button id="plot-take" class="btn btn-green" type="button">Place bid</button>
+        <button id="plot-build" class="btn btn-blue" type="button">Build</button>
+      </div>
+    </section>
+
+    <div id="hud-tools" class="toolbar" role="toolbar" aria-label="Tools"></div>
+
+    <p id="status" class="status-line"></p>
+    <p class="attr attr-tiny">
+      © OpenStreetMap contributors · AWS Terrain Tiles · Natural Earth · Vector tiles: OpenFreeMap / OpenMapTiles
     </p>
-  </footer>
+  </div>
 
   <script type="module" src="/js/main.js"></script>
 </body>

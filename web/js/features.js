@@ -436,7 +436,10 @@ export function createFeatures(scene) {
     for (const f of riverFc.features) {
       if (f.properties.featurecla !== "River") continue;
       const name = f.properties.name_en || f.properties.name;
-      const weight = JSON.stringify(f.geometry).length;
+      const coords = f.geometry.coordinates;
+      let weight = 0;
+      if (f.geometry.type === "LineString") weight = coords.length;
+      else for (const line of coords) weight += line.length;
       const prev = byName.get(name);
       if (!prev || weight > prev.weight) byName.set(name, { feature: f, weight });
     }
@@ -503,12 +506,33 @@ export function createFeatures(scene) {
     for (const peak of PEAKS) addLabel(peak.name, peak.lon, peak.lat, "peak", 3.3, 11.6);
   }
 
-  const ready = load();
+  let hiddenForCity = false;
+  // Natural Earth data is only needed in globe mode: fetch and parse it on first use.
+  let ready = null;
+  function ensureLoaded() {
+    if (!ready) ready = load();
+    return ready;
+  }
 
   return {
-    ready,
+    ensureLoaded,
     update(state, terrain) {
+      if (!state.cityActive) ensureLoaded();
       if (!rivers.length && !lakes.length) return;
+      // City mode draws its own water and labels; hide the globe overlays.
+      if (state.cityActive) {
+        if (!hiddenForCity) {
+          for (const g of copies) g.visible = false;
+          labelGroup.visible = false;
+          hiddenForCity = true;
+        }
+        return;
+      }
+      if (hiddenForCity) {
+        for (const g of copies) g.visible = true;
+        labelGroup.visible = true;
+        hiddenForCity = false;
+      }
       const n = 2 ** state.dataZoom;
       const px = state.orthoSize / Math.max(1, state.canvasHeight);
       const step = gridStep(state.zoom);
