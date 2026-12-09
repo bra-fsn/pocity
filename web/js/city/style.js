@@ -1,6 +1,7 @@
 // Palette, shared materials and instanced tree geometry for city mode.
 
 import * as THREE from "/js/vendor/three.module.js";
+import { WX, patchWeather } from "../weather/uniforms.js";
 
 export const PALETTE = {
   skyTop: 0x8eb7dc,
@@ -53,22 +54,28 @@ function addFade(material) {
 }
 
 export function createMaterials() {
-  const lambert = (extra = {}) => {
+  // wx = per-material weather weights (see weather/uniforms.js); each distinct
+  // weighting needs its own program key.
+  const lambert = (extra = {}, wx = null, key = "city-lambert") => {
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, ...extra });
-    m.onBeforeCompile = patchShadowNormal;
-    m.customProgramCacheKey = () => "city-lambert";
+    m.onBeforeCompile = (shader) => {
+      patchShadowNormal(shader);
+      if (wx) patchWeather(shader, wx);
+    };
+    m.customProgramCacheKey = () => key;
     return m;
   };
 
-  const ground = lambert();
-  const sidewalks = lambert({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  const roads = lambert({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const markings = lambert({ polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const ground = lambert({}, { wet: 0.25, snow: 1 }, "city-ground");
+  const sidewalks = lambert({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }, { wet: 0.7, snow: 1 }, "city-sidewalks");
+  const roads = lambert({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, { wet: 1, snow: 0.55 }, "city-roads");
+  const markings = lambert({ polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }, { wet: 0.7, snow: 0.2 }, "city-markings");
 
   const buildings = lambert();
   buildings.shadowSide = THREE.DoubleSide;
   buildings.onBeforeCompile = (shader) => {
     patchShadowNormal(shader);
+    patchWeather(shader, { wet: 0.1, snow: 1 });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vWin;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWin = uv;");
@@ -115,6 +122,8 @@ if (vWin.y > -100.0) {
         uFoam: { value: new THREE.Color(PALETTE.water.foam) },
         uOpacity: { value: 0.9 },
         uFade: { value: 1 },
+        uWxRain: WX.uWxRain,
+        uWxCover: WX.uWxCover,
       },
     ]),
     vertexShader: `
@@ -135,9 +144,12 @@ if (vWin.y > -100.0) {
       uniform vec3 uFoam;
       uniform float uOpacity;
       uniform float uFade;
+      uniform float uWxRain;
+      uniform float uWxCover;
       varying vec2 vUv;
       varying float vShore;
       #include <fog_pars_fragment>
+      float wxHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float fadeNoise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
       void main() {
         if (uFade < 0.999 && fadeNoise(gl_FragCoord.xy) >= uFade) discard;
@@ -150,6 +162,19 @@ if (vWin.y > -100.0) {
         col = mix(col, uShallow, w * 0.08);
         float foam = smoothstep(0.9, 1.0, vShore);
         col = mix(col, uFoam, foam * 0.95);
+        if (uWxRain > 0.01) {
+          // rain: greyer water with expanding ripple rings
+          col = mix(col, vec3(0.45, 0.55, 0.63), 0.3 * uWxRain);
+          vec2 g = p / 5.0;
+          vec2 id = floor(g);
+          vec2 f = fract(g) - 0.5;
+          float h = wxHash(id);
+          f -= (vec2(wxHash(id + 7.3), wxHash(id + 3.1)) - 0.5) * 0.4;
+          float ph = fract(t * 0.9 + h);
+          float ring = (1.0 - smoothstep(0.0, 0.05, abs(length(f) - ph * 0.5))) * (1.0 - ph);
+          col += ring * 0.35 * step(h, uWxRain * 0.9 + 0.1) * uWxRain;
+        }
+        col *= 1.0 - 0.18 * uWxCover;
         gl_FragColor = vec4(col, uOpacity);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -164,7 +189,7 @@ if (vWin.y > -100.0) {
     polygonOffsetUnits: -1,
   });
 
-  const trees = lambert();
+  const trees = lambert({}, { wet: 0, snow: 0.6, sway: true }, "city-trees");
   trees.shadowSide = THREE.DoubleSide;
 
   const overlayFill = new THREE.MeshBasicMaterial({

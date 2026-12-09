@@ -3,6 +3,8 @@
 // plot*, place-pop, settings-pop, ...). Only touches the DOM it owns.
 
 import { icon } from "./icons.js";
+import { t as tr } from "../i18n.js";
+import { colourOf, isCivicCat, jobsOf } from "../city/poi-categories.js";
 
 const TOOLS = [
   { id: "inspect", label: "Inspect", key: "1", enabled: true },
@@ -14,10 +16,43 @@ const TOOLS = [
 ];
 
 const STATUS_LABEL = {
-  free: "For sale", bidding: "Bidding", owned: "Yours", built: "Built", rival: "Rival-owned",
+  free: "For sale", bidding: "Bidding", owned: "Yours", built: "Built", rival: "Rival-owned", public: "Public",
 };
 const fmt = (n) => Math.round(n).toLocaleString("en-US");
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/** Card text for a plot descriptor: { kicker, title, subtitle, business, jobs, primaryIdx }. */
+export function describePlot(d) {
+  const biz = d.businesses || [];
+  const primaryIdx = d.category ? biz.findIndex((b) => b.cat === d.category) : -1;
+  const prim = primaryIdx >= 0 ? biz[primaryIdx] : null;
+  const addr = d.street && d.housenumber ? `${d.street} ${d.housenumber}` : d.housenumber ? `No. ${d.housenumber}` : "";
+  const shapeLabel = d.shape === "house" ? tr("plot.house") : d.shape === "tower" ? tr("plot.tower") : tr("plot.apartment");
+  const civicCat = d.category && isCivicCat(d.category);
+  let title;
+  let subtitle = "";
+  let kicker = d.kind || "plot";
+  if (prim) {
+    const label = tr("cat." + prim.cat);
+    title = prim.name || d.name || label;
+    subtitle = civicCat ? `${label} · ${tr("plot.publicBuilding")}` : `${label} · ${tr("plot.npcRun")}`;
+    kicker = civicCat ? tr("plot.civic") : tr("plot.business");
+  } else if (d.kind === "civic") {
+    title = d.name || tr("plot.publicBuilding");
+    subtitle = addr;
+    kicker = tr("plot.civic");
+  } else {
+    title = d.name || addr || (d.kind === "commercial" ? tr("plot.commercial") : d.kind === "mixed" ? tr("plot.shopsBelow") : shapeLabel);
+    subtitle = d.name && addr ? addr : d.name ? shapeLabel : addr ? shapeLabel : "";
+    kicker = String(d.kind || "plot");
+  }
+  return {
+    kicker, title, subtitle,
+    business: !!prim && !civicCat && d.kind !== "civic",
+    jobs: d.kind === "civic" && d.category ? jobsOf(d.category) : [],
+    primaryIdx,
+  };
+}
 
 export function createHud({ game, root = document.body } = {}) {
   const $ = (sel) => root.querySelector(sel);
@@ -30,7 +65,7 @@ export function createHud({ game, root = document.body } = {}) {
     kicker: $("#plot-kicker"), chip: $("#plot-chip"), close: $("#plot-close"), title: $("#plot-title"),
     where: $("#plot-where"), stats: $("#plot-stats"), meta: $("#plot-meta"), price: $("#plot-price"),
     bidbox: $("#plot-bidbox"), bid: $("#plot-bid"), b10: $("#bid-10"), b25: $("#bid-25"),
-    note: $("#plot-note"), take: $("#plot-take"), build: $("#plot-build"),
+    biz: $("#plot-biz"), note: $("#plot-note"), take: $("#plot-take"), build: $("#plot-build"),
   };
   const placePop = $("#place-pop");
   const settingsPop = $("#settings-pop");
@@ -46,7 +81,7 @@ export function createHud({ game, root = document.body } = {}) {
   const lastStatus = new Map();
 
   // ---------- attribution text (shared by tiny line and settings popover) ----------
-  const attr = "Elevation and bathymetry: AWS Terrain Tiles. Rivers, lakes, sea names: Natural Earth. Streets and buildings: © OpenStreetMap contributors. Vector tiles: OpenFreeMap / OpenMapTiles.";
+  const attr = "Elevation and bathymetry: AWS Terrain Tiles. Rivers, lakes, sea names: Natural Earth. Streets and buildings: © OpenStreetMap contributors. Vector tiles: OpenFreeMap / OpenMapTiles. Weather: NOAA GFS.";
   const full = settingsPop?.querySelector(".attr-full");
   if (full) full.textContent = attr;
 
@@ -72,6 +107,7 @@ export function createHud({ game, root = document.body } = {}) {
       <div class="pill coin" title="Coins">${icon("coin", 26)}<b data-k="coins">0</b></div>
       <div class="pill" title="Plots owned">${icon("plot", 22)}<b data-k="owned">0</b></div>
       <div class="pill city" title="Current city">${icon("city", 22)}<b data-k="city">Earth</b></div>
+      <div class="pill wx" data-k="wxpill" title="Weather" hidden><span data-k="wxicon"></span><b data-k="wxtemp"></b></div>
       <div class="pill clock" title="In-game time">${icon("clock", 22)}<b data-k="clock">Day 1</b></div>
       <button class="round-btn" type="button" data-k="mapbtn" title="Places" aria-label="Places">${icon("map", 24)}</button>
       <button class="round-btn" type="button" data-k="setbtn" title="Settings" aria-label="Settings">${icon("gear", 24)}</button>
@@ -156,13 +192,15 @@ export function createHud({ game, root = document.body } = {}) {
     if (!current) return;
     const { desc, view: v } = current;
     const buildable = desc.buildable !== false;
-    const named = desc.name || (desc.housenumber ? `No. ${desc.housenumber}` : "");
-    el.kicker.textContent = (desc.kind ? String(desc.kind).replace(/_/g, " ") : "plot");
-    el.title.textContent = desc.name ? desc.name : desc.housenumber ? `Building ${desc.housenumber}` : "Unclaimed land";
-    el.where.textContent = named && desc.name && desc.housenumber ? `No. ${desc.housenumber}` : (city && city !== "Earth" ? city : "");
+    const info = describePlot(desc);
+    el.kicker.textContent = info.kicker;
+    el.title.textContent = info.title;
+    el.where.textContent = info.subtitle || (city && city !== "Earth" ? city : "");
     el.where.hidden = !el.where.textContent;
+    const civic = desc.kind === "civic";
+    const hasBiz = info.business;
     el.chip.className = `chip st-${v.status}`;
-    el.chip.textContent = STATUS_LABEL[v.status] ?? v.status;
+    el.chip.textContent = v.status === "public" ? tr("status.public") : STATUS_LABEL[v.status] ?? v.status;
 
     const slope = desc.slope_deg;
     const slopeBadge = buildable
@@ -172,11 +210,22 @@ export function createHud({ game, root = document.body } = {}) {
       stat("area", "Area", `${fmt(desc.area_m2 ?? 0)} m²`) +
       (desc.height_m != null ? stat("height", "Height", `${Math.round(desc.height_m)} m`) : "") +
       (slope != null ? stat("slope", "Slope", `${slope.toFixed(1)}°`) : "");
-    el.meta.innerHTML = slopeBadge;
+    el.meta.innerHTML = civic ? "" : slopeBadge;
+
+    // other businesses in the same building
+    const others = (desc.businesses || []).filter((b, i) => i !== info.primaryIdx);
+    if (others.length) {
+      el.biz.hidden = false;
+      el.biz.innerHTML = `<h4>${esc(tr("plot.alsoHere"))}</h4><ul>` + others.map((b) =>
+        `<li><i class="dot" style="background:#${colourOf(b.cat).toString(16).padStart(6, "0")}"></i><b>${esc(b.name || tr("cat." + b.cat))}</b><span>${esc(tr("cat." + b.cat))}</span></li>`).join("") + "</ul>";
+    } else { el.biz.hidden = true; el.biz.innerHTML = ""; }
 
     const owner = v.owner ? `<div class="prow">${icon("user", 18)}<span>Owner</span><b>${esc(v.owner)}</b></div>` : "";
     const price = [];
-    if (v.status === "free") {
+    if (v.status === "public") {
+      const jobs = info.jobs;
+      if (jobs.length) price.push(`<div class="prow">${icon("user", 18)}<span>${esc(tr("plot.workplaceFor", { jobs: jobs.map((j) => tr("job." + j)).join(" / ") }))}</span></div>`);
+    } else if (v.status === "free") {
       price.push(`<div class="prow">${icon("coin", 18)}<span>Min bid</span><b>${fmt(v.minBid)}</b></div>`);
       if (v.topBid != null) price.push(`<div class="prow warn">${icon("flag", 18)}<span>Top bid</span><b>${fmt(v.topBid)}</b></div>`);
     } else if (v.status === "bidding") {
@@ -192,7 +241,7 @@ export function createHud({ game, root = document.body } = {}) {
     if (canBid) {
       if (!keepBid || !parseBid() || parseBid() < neededBid(v)) setBid(neededBid(v));
       el.take.disabled = busy;
-      el.take.textContent = "Place bid";
+      el.take.textContent = hasBiz ? tr("plot.buyBusiness") : tr("plot.placeBid");
       el.take.classList.toggle("btn-attn", tool === "bid");
     } else if (v.status === "bidding") {
       el.take.disabled = true;
@@ -206,7 +255,8 @@ export function createHud({ game, root = document.body } = {}) {
       el.build.classList.toggle("btn-attn", tool === "build" && !el.build.disabled);
     }
     el.note.textContent =
-      v.status === "bidding" ? "Your coins are held until the auction ends."
+      civic ? tr("plot.publicNote")
+      : v.status === "bidding" ? "Your coins are held until the auction ends."
       : v.status === "rival" ? "Not for sale — owned by another mayor."
       : v.status === "owned" && !buildable ? "Too steep to build on."
       : "";
@@ -259,7 +309,7 @@ export function createHud({ game, root = document.body } = {}) {
     lastStatus.set(view.id, view.status);
     for (const cb of stateCbs) cb(view.id, view.status);
   }
-  const titleOf = (d) => d?.name || (d?.housenumber ? `Building ${d.housenumber}` : "the plot");
+  const titleOf = (d) => (d ? describePlot(d).title : "") || d?.name || (d?.housenumber ? `Building ${d.housenumber}` : "the plot");
   game.subscribe((e) => {
     if (e.type === "plot" || e.type === "won" || e.type === "outbid" || e.type === "built") {
       noteStatus(e.plot);
@@ -297,6 +347,16 @@ export function createHud({ game, root = document.body } = {}) {
     if (loading) statsEl.innerHTML = `<span class="spin"></span>Loading city… ${loading}`;
     statsEl.title = `${chunks} chunks loaded`;
   }
+  let wxKind = "";
+  /** Weather pill for the view centre: { kind: icon name, label, text }. Pass null to hide. */
+  function setWeather(w) {
+    const pill = t("wxpill");
+    pill.hidden = !w;
+    if (!w) return;
+    if (w.kind !== wxKind) { wxKind = w.kind; t("wxicon").innerHTML = icon(w.kind, 26); }
+    t("wxtemp").textContent = w.text;
+    pill.title = w.label;
+  }
   function setCity(name) { city = name || "Earth"; t("city").textContent = city; if (current) renderCard(); }
   function setMode(m) {
     mode = m === "city" ? "city" : "globe";
@@ -306,7 +366,7 @@ export function createHud({ game, root = document.body } = {}) {
   setMode(document.body.dataset.mode);
 
   return {
-    showPlot, hidePlot, setCity, setMode, setStats, toast,
+    showPlot, hidePlot, setCity, setMode, setStats, toast, setWeather,
     onTool(cb) { toolCbs.add(cb); return () => toolCbs.delete(cb); },
     onPlotStateChange(cb) { stateCbs.add(cb); return () => stateCbs.delete(cb); },
     /** Resolve statuses for plots newly in view and fire onPlotStateChange for each. */

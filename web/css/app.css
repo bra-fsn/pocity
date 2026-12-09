@@ -109,6 +109,10 @@ b { font-weight: 700; }
 .pill.coin b { color: #9a6700; font-size: 18px; font-variant-numeric: tabular-nums; }
 .pill.bump { animation: pop 0.45s cubic-bezier(.3, 1.6, .5, 1); }
 .pill.clock { color: var(--muted); font-size: 14px; }
+.pill[hidden] { display: none; }
+.pill.wx { gap: 5px; padding-left: 7px; font-variant-numeric: tabular-nums; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13.5px; cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--blue, #3a8dde); }
 .ico { flex: none; display: block; }
 
 .round-btn {
@@ -201,6 +205,12 @@ select:focus, input:focus { outline: 3px solid rgba(58, 141, 222, 0.4); outline-
 .bidbox { margin: 8px 0 4px; }
 .bid-row { display: flex; gap: 6px; }
 #plot-bid { flex: 1; min-width: 0; height: 42px; padding: 0 12px; border: 2px solid #d3deea; border-radius: 14px; background: #fff; font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+.plot-biz { margin: 2px 0 8px; font-size: 13px; }
+.plot-biz h4 { margin: 0 0 4px; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.plot-biz ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.plot-biz li { display: flex; align-items: center; gap: 7px; }
+.plot-biz .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(0,0,0,.08); }
+.plot-biz li span { color: var(--muted); }
 .plot-note { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
 .plot-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 10px; }
 .spin { width: 15px; height: 15px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.45); border-top-color: #fff; animation: spin 0.8s linear infinite; }

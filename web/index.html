@@ -51,6 +51,7 @@
     <!-- Settings popover -->
     <section id="settings-pop" class="panel popover settings-pop" hidden>
       <span class="pop-title">Settings</span>
+      <label class="check"><input id="low-fx" type="checkbox" /><span id="low-fx-label">Low effects</span></label>
       <button id="reset-game" class="btn btn-danger" type="button">Reset progress</button>
       <p class="attr attr-full"></p>
     </section>
@@ -66,6 +67,7 @@
       <p id="plot-where"></p>
       <div id="plot-stats" class="plot-stats"></div>
       <p id="plot-meta"></p>
+      <div id="plot-biz" class="plot-biz" hidden></div>
       <div id="plot-price" class="plot-price"></div>
       <div id="plot-bidbox" class="bidbox">
         <div class="bid-row">
@@ -85,7 +87,7 @@
 
     <p id="status" class="status-line"></p>
     <p class="attr attr-tiny">
-      © OpenStreetMap contributors · AWS Terrain Tiles · Natural Earth · Vector tiles: OpenFreeMap / OpenMapTiles
+      © OpenStreetMap contributors · AWS Terrain Tiles · Natural Earth · Vector tiles: OpenFreeMap / OpenMapTiles · Weather: NOAA GFS
     </p>
   </div>
 

@@ -380,6 +380,7 @@ export function createFeatures(scene) {
       transparent: true,
       depthWrite: false,
       depthTest: false,
+      fog: false,
     });
     const sprite = new THREE.Sprite(mat);
     sprite.userData.aspect = aspect;

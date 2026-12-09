@@ -10,7 +10,9 @@ import { latToTileY, lonToTileX } from "../coords.js";
 import earcut from "./earcut.js";
 import { CHUNK_Z, EQUATOR_M, TREE_STRIDE, metersPerUnit, wrapChunkX } from "./rules.js";
 import { PALETTE, PLOT_STATE, createMaterials, createTreeGeometries } from "./style.js";
-import { TIERS } from "./tiers.js";
+import { TIERS, placeImportance } from "./tiers.js";
+import { decodeTile } from "./mvt.js";
+import { BADGE_CAP, createBadgeLayer } from "./badges.js";
 
 // Level of detail. Tiles of five vector-tile zooms (6, 8, 10, 12, 14) are
 // streamed into one shared pool. Each tier owns a view-zoom range [lo, hi]
@@ -65,6 +67,8 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
   const labelGroup = new THREE.Group();
   labelGroup.visible = false;
   scene.add(labelGroup);
+  const badges = createBadgeLayer();
+  labelGroup.add(badges.mesh);
 
   const workers = [];
   for (let i = 0; i < POOL_SIZE; i++) {
@@ -577,8 +581,6 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     const taken = [];
     const count = {};
     let used = 0;
-    let bestName = "";
-    let bestD = Infinity;
     for (const cd of cands) {
       if (used >= LABEL_CAP) break;
       const { l, rec } = cd;
@@ -605,13 +607,6 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
       if (clash) continue;
       taken.push({ x: sx, y: sy, hw, hh });
       count[grp] = (count[grp] || 0) + 1;
-      if (place && grp === "place" && (l.cls === "city" || l.cls === "town" || l.cls === "village") && cd.op > 0.5) {
-        const d = Math.hypot(wx, wz);
-        if (d < bestD) {
-          bestD = d;
-          bestName = l.text;
-        }
-      }
       let sp = sprites[used];
       if (!sp) {
         sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
@@ -631,9 +626,155 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
       sp.scale.set(tex.w * pxWorld, tex.h * pxWorld, 1);
     }
     for (let i = used; i < sprites.length; i++) sprites[i].visible = false;
-    // the plate nearest to the centre of the view names the city (HUD, bigger plate)
-    if (bestD < frame.orthoSize * 0.9) cityName = bestName;
-    else if (!bestName) cityName = "";
+  }
+
+  // ---- city name for the HUD. Independent of which tiers are on screen: at
+  // high zoom the coarse tiers that hold the place points are no longer
+  // requested, so the name comes from its own small index of z10 place points
+  // (city/town/village, decoded on the main thread, cached, 3x3 around the view).
+  const PLACE_Z = 10;
+  const PLACE_RADIUS_KM = { city: 14, town: 5, village: 2.5 };
+  const placeTiles = new Map(); // "x/y" -> [{ name, cls, lon, lat }] | null while loading
+  async function loadPlaceTile(x, y) {
+    const key = `${x}/${y}`;
+    if (placeTiles.has(key)) return;
+    placeTiles.set(key, null);
+    try {
+      const res = await fetch(`/vt/${PLACE_Z}/${x}/${y}.pbf`);
+      if (res.status === 404 || res.status === 204) { placeTiles.set(key, []); return; }
+      if (!res.ok) throw new Error(String(res.status));
+      let buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b && typeof DecompressionStream === "function") {
+        buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+      }
+      const layer = decodeTile(buf, new Set(["place"])).place;
+      const n = 2 ** PLACE_Z;
+      const out = [];
+      for (const f of layer ? layer.features : []) {
+        if (f.type !== 1 || !PLACE_RADIUS_KM[f.props.class]) continue;
+        const nm = f.props["name:latin"] || f.props.name_en || f.props.name;
+        const g = f.geom[0];
+        if (!nm || !g || g[0] < 0 || g[0] >= 1 || g[1] < 0 || g[1] >= 1) continue;
+        const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + g[1])) / n))) * 180) / Math.PI;
+        out.push({ name: nm, cls: f.props.class, lon: ((x + g[0]) / n) * 360 - 180, lat, imp: placeImportance(f.props) });
+      }
+      placeTiles.set(key, out);
+      dirty = true;
+      placeSig = "";
+    } catch {
+      placeTiles.delete(key); // retried on a later frame
+    }
+  }
+  let placeSig = "";
+  function updatePlaceName(frame) {
+    const n = 2 ** PLACE_Z;
+    const tx = Math.floor(((frame.lon + 180) / 360) * n);
+    const latR = (frame.lat * Math.PI) / 180;
+    const ty = Math.floor(((1 - Math.log(Math.tan(latR) + 1 / Math.cos(latR)) / Math.PI) / 2) * n);
+    const sig = `${tx}/${ty}|${frame.lon.toFixed(3)}|${frame.lat.toFixed(3)}|${placeTiles.size}`;
+    if (sig === placeSig) return;
+    placeSig = sig;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const y = ty + dy;
+        if (y < 0 || y >= n) continue;
+        loadPlaceTile((((tx + dx) % n) + n) % n, y);
+      }
+    }
+    // nearest place, each class with its own reach (a city name holds over its whole urban area)
+    const kx = 111.32 * Math.cos(latR);
+    let best = null;
+    let bestS = Infinity;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const list = placeTiles.get(`${(((tx + dx) % n) + n) % n}/${ty + dy}`);
+        if (!list) continue;
+        for (const p of list) {
+          let dlon = p.lon - frame.lon;
+          dlon -= 360 * Math.round(dlon / 360);
+          const d = Math.hypot(dlon * kx, (p.lat - frame.lat) * 111.32);
+          const score = d / PLACE_RADIUS_KM[p.cls];
+          if (score < bestS) {
+            bestS = score;
+            best = p;
+          }
+        }
+      }
+    }
+    if (best) cityName = best.name;
+  }
+
+  // ------------------------------------------------------------ badges
+  // Category icons above business / civic buildings: from zoom 15.3, best-ranked
+  // first, no screen overlap, at most BADGE_CAP. Cheap enough to redo on change.
+  const BADGE_PX = 30;
+  let badgeSig = "";
+  let badgePrevSig = "";
+  const badgeItems = [];
+  for (let i = 0; i < BADGE_CAP; i++) badgeItems.push({ x: 0, y: 0, z: 0, cat: "", op: 1 });
+  const badgeV = new THREE.Vector3();
+  function updateBadges(frame, vs9) {
+    const op = sstep(frame.zoom, 15.3, 15.7);
+    if (op <= 0.02) {
+      if (badges.mesh.visible) {
+        badges.hide();
+        badgeSig = "";
+      }
+      return;
+    }
+    const sig = `${frame.cx}|${frame.cy}|${frame.orthoSize}|${frame.azimuth}|${vs9}|${frame.canvasHeight}|${frame.aspect}|${op}|${chunks.size}`;
+    const still = sig === badgePrevSig;
+    badgePrevSig = sig;
+    // while the camera moves redo it every other frame, once it stops redo it at once
+    if (sig === badgeSig || (!still && frameNo % 2 !== 0)) return;
+    badgeSig = sig;
+    const cands = [];
+    for (const t of lodState.order) {
+      if (t.tier.z !== CHUNK_Z) continue;
+      for (const v of t.need) {
+        const rec = chunks.get(v.key);
+        if (!rec || rec.z !== CHUNK_Z || !rec.group.visible || rec.fb < 0.5) continue;
+        if (!rec.badgePlots) rec.badgePlots = rec.plots.filter((p) => p.category);
+        for (const p of rec.badgePlots) cands.push({ p, rec, v });
+      }
+    }
+    cands.sort((a, b) => a.p.rank - b.p.rank || b.p.area_m2 - a.p.area_m2);
+    const W = frame.canvasHeight * frame.aspect;
+    const H = frame.canvasHeight;
+    const pxWorld = frame.orthoSize / Math.max(1, frame.canvasHeight);
+    const taken = [];
+    let n = 0;
+    const half = BADGE_PX * 0.5 + 2;
+    for (const c of cands) {
+      if (n >= BADGE_CAP) break;
+      const { p, rec, v } = c;
+      const wx = v.ox + p.cx * v.s;
+      const wz = v.oz + p.cz * v.s;
+      const wy = (p.base_m + p.height_m + 3 - rec.yo) * vs9;
+      badgeV.set(wx, wy, wz).project(camera);
+      const sx = (badgeV.x * 0.5 + 0.5) * W;
+      const sy = (-badgeV.y * 0.5 + 0.5) * H;
+      if (sx < half || sx > W - half || sy < half + 40 || sy > H - 20) continue;
+      // the badge body floats above the anchor, so test the box over it
+      const by = sy - BADGE_PX * 0.45;
+      let clash = false;
+      for (const t of taken) {
+        if (Math.abs(t[0] - sx) < half * 1.7 && Math.abs(t[1] - by) < half * 1.7) {
+          clash = true;
+          break;
+        }
+      }
+      if (clash) continue;
+      taken.push([sx, by]);
+      const it = badgeItems[n++];
+      it.x = wx;
+      it.y = wy;
+      it.z = wz;
+      it.cat = p.category;
+      it.op = op;
+    }
+    badges.set(badgeItems, n, pxWorld, BADGE_PX);
+    dirty = true;
   }
 
   // ------------------------------------------------------------ streaming
@@ -743,13 +884,26 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     if (l) globeLights[k] = { l, i: l.intensity, c: l.color.clone(), g: l.groundColor ? l.groundColor.clone() : null };
   }
   const tmpC = new THREE.Color();
+  // Weather look (weather/fx.js): { k:{hemi,sun,fill}, tint, flash, shadowK, fogAmt, fogColor }.
+  // It scales the city lights and fog by the same blend `f`, so zoomed-out
+  // views keep their own look and nothing pops.
+  let wxLook = null;
+  const COOL = new THREE.Color(0xb9c4cf);
+  const FOG_MAX = 0.4; // weather fog never hazes more than this at the far edge
+  const FLASH = new THREE.Color(0xdfe8ff);
   function applyLights(f) {
+    const w = wxLook ? f : 0;
     for (const k of Object.keys(globeLights)) {
       const { l, i, c, g } = globeLights[k];
       const C = CITY_LIGHTS[k];
       l.intensity = lerp(i, C.intensity, f);
       l.color.copy(c).lerp(tmpC.setHex(C.color), f);
       if (g && C.ground) l.groundColor.copy(g).lerp(tmpC.setHex(C.ground), f);
+      if (w > 0) {
+        l.intensity = l.intensity * lerp(1, wxLook.k[k] ?? 1, w) + wxLook.flash * w * (k === "hemi" ? 2.2 : k === "sun" ? 1.6 : 0.4);
+        l.color.lerp(COOL, wxLook.tint * w).lerp(FLASH, Math.min(1, wxLook.flash) * 0.6 * w);
+        if (g && C.ground) l.groundColor.lerp(COOL, wxLook.tint * w * 0.6);
+      }
     }
   }
 
@@ -931,11 +1085,23 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     const fogF = sstep(Z, 12.0, 14.0);
     fog.near = 120 + 0.15 * h + (1 - fogF) * 12 * h;
     fog.far = 120 + 4 * h + (1 - fogF) * 120 * h;
+    fog.color.setHex(PALETTE.haze);
+    if (wxLook) {
+      // Capped: the near half of the view stays crisp and the farthest
+      // things in view are at most ~40% hazed; the colour is only tinted.
+      const a = wxLook.fogAmt * fogF;
+      const near = lerp(fog.near, 120 + 1.0 * h, a);
+      const farEdge = 120 + 4 * h; // deepest visible ground
+      const far = near + (farEdge - near) / FOG_MAX; // factor at farEdge = FOG_MAX
+      fog.far = lerp(fog.far, far, a);
+      fog.near = near;
+      fog.color.lerp(wxLook.fogColor, 0.55 * a);
+    }
 
     // shadows fade in with the buildings, only where they exist
     const shF = sstep(Z, 13.7, 14.5);
     if (sun) {
-      sun.shadow.intensity = shF;
+      sun.shadow.intensity = shF * (wxLook ? wxLook.shadowK : 1);
       const on = shF > 0.02;
       if (sun.castShadow !== on) sun.castShadow = on;
       const ground = camera.position.y - 120 / Math.sqrt(3);
@@ -973,7 +1139,9 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
 
     mats.water.uniforms.uTime.value = now / 1000;
     const tL = performance.now();
+    updatePlaceName(frame);
     if (frameNo % 3 === 0 || dirty) updateLabels(frame, vs9);
+    updateBadges(frame, vs9);
     timing.labelMax = Math.max(timing.labelMax, performance.now() - tL);
     timing.updMax = Math.max(timing.updMax, performance.now() - tU);
   }
@@ -1066,6 +1234,9 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     // metres the globe terrain sinks so the tier ground is the visible surface
     get terrainDrop() {
       return lodOn ? dropM : 0;
+    },
+    setWeatherLook(look) {
+      wxLook = look;
     },
     pick,
     pickRay,

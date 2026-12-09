@@ -3,6 +3,9 @@
 // exposing the same surface (player, getPlot, bid, build, subscribe).
 // This is the only module that touches storage.
 
+import { t } from "../i18n.js";
+import { priceMultiplier } from "../city/poi-categories.js";
+
 const STORAGE_KEY = "pocity.game";
 const VERSION = 1;
 const RIVAL_SHARE = 0.07;
@@ -80,14 +83,15 @@ export function createGameState() {
     return input;
   }
 
-  const minBidFor = (d, cityFactor) => Math.max(1000, Math.round((d.area_m2 ?? 100) * 12 * (cityFactor ?? 1)));
+  const minBidFor = (d, cityFactor) => Math.max(1000, Math.round((d.area_m2 ?? 100) * 12 * (cityFactor ?? 1) * priceMultiplier(d)));
   const buildCostFor = (d) => Math.max(5000, Math.round((d.area_m2 ?? 100) * 40));
 
   function view(d, cityFactor) {
     const rec = data.plots[d.id];
     let status = rec?.status ?? "free";
     let owner = rec?.owner ?? null;
-    if (!rec && isRivalPlot(d.id)) { status = "rival"; owner = rivalFor(d.id); }
+    if (d.kind === "civic") status = "public"; // schools, hospitals ...: never for sale
+    else if (!rec && isRivalPlot(d.id)) { status = "rival"; owner = rivalFor(d.id); }
     const minBid = rec?.minBid ?? minBidFor(d, cityFactor);
     const rivalTop = status === "rival" && !rec ? Math.round(minBid * 1.1) : null;
     return {
@@ -166,6 +170,7 @@ export function createGameState() {
       const fail = (error) => ({ ok: false, plot: v, error });
       amount = Math.round(Number(amount));
       if (!Number.isFinite(amount)) return fail("Enter a bid amount.");
+      if (v.status === "public") return fail(t("plot.noBuyCivic"));
       if (v.status === "rival") return fail(`${v.owner} owns this plot.`);
       if (v.status === "owned" || v.status === "built") return fail("You already own this plot.");
       if (v.status === "bidding") return fail("Your bid is already pending.");

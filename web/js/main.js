@@ -20,6 +20,9 @@ import { createCity } from "./city/chunks.js";
 import { createTerrain } from "./terrain.js";
 import { createGameState } from "./game/state.js";
 import { createHud } from "./game/hud.js";
+import { createWeather } from "./weather/weather.js";
+import { createWeatherFx } from "./weather/fx.js";
+import { t } from "./i18n.js";
 
 const PLACES = [
   ["Budapest — Parliament", 19.0457, 47.5071, 15.5],
@@ -98,6 +101,8 @@ scene.add(voidSea);
 const terrain = createTerrain(scene);
 const features = createFeatures(scene);
 const city = createCity({ renderer, scene, camera, terrain, sun, lights: { hemi, fill } });
+const weather = createWeather();
+const wxFx = createWeatherFx({ scene, camera, renderer, weather, city });
 let featuresReady = false;
 let featuresError = "";
 let featuresRequested = false;
@@ -313,8 +318,31 @@ const CITY_FACTOR = { Budapest: 1, "New York": 3, Manhattan: 3, Paris: 2.5, "San
 let cityFactor = 1;
 const game = createGameState();
 const hud = createHud({ game });
+const lowFxBox = document.querySelector("#low-fx");
+if (lowFxBox) {
+  document.querySelector("#low-fx-label").textContent = t("settings.lowFx");
+  lowFxBox.checked = wxFx.lowEffects;
+  lowFxBox.addEventListener("change", () => wxFx.setLowEffects(lowFxBox.checked));
+}
+const FAHRENHEIT = /^en-(US|LR)$/.test(navigator.language || "");
+let lastWxPill = 0;
+function updateWeatherPill() {
+  const s = weather.sample(view.lon, view.lat, Date.now());
+  if (!s) {
+    hud.setWeather(null);
+    return;
+  }
+  const d = weather.describe(s);
+  const deg = FAHRENHEIT ? Math.round((s.tempC * 9) / 5 + 32) : Math.round(s.tempC);
+  hud.setWeather({
+    kind: d.kind,
+    text: `${deg} °${FAHRENHEIT ? "F" : "C"}`,
+    label: `${t(d.key)}${weather.override ? " (debug)" : `, ${t("wx.forecast")}`}`,
+  });
+}
+weather.onChange(() => { lastWxPill = 0; needsRender = true; });
 hud.onPlotStateChange((id, st) => {
-  city.setPlotState(id, st === "bidding" ? "bid" : st);
+  city.setPlotState(id, st === "bidding" ? "bid" : st === "public" ? "free" : st);
   needsRender = true;
 });
 city.onPlotsChanged((plots) => {
@@ -343,7 +371,7 @@ function syncHud(state) {
     hud.setMode(mode);
     if (mode === "globe" && !city.lodActive) hud.setCity("Earth");
   }
-  if (!city.lodActive && hudCity !== "Earth") {
+  if ((!city.lodActive || view.zoom < 6) && hudCity !== "Earth") {
     hudCity = "Earth";
     hud.setCity("Earth");
   }
@@ -356,7 +384,7 @@ function syncHud(state) {
   if (now - lastHudSlow > 600) {
     lastHudSlow = now;
     hud.setStats(city.stats());
-    if (city.lodActive) {
+    if (city.lodActive && view.zoom >= 6) {
       const name = city.placeName();
       if (name) {
         if (name !== hudCity) {
@@ -568,7 +596,7 @@ window.addEventListener("resize", resize);
 
 // Handy for the console and for the game layer: window.pocity.city etc.
 window.pocity = {
-  city, scene, camera, renderer, terrain, view, game, hud, timing,
+  city, scene, camera, renderer, terrain, view, game, hud, timing, weather, wxFx,
   // Renders in the last 2 s (idle should read ~0 after the water settles) and total.
   stats: () => ({ renders, rendersLast2s: fpsWin.filter((t) => performance.now() - t < 2000).length, ...city.stats() }),
 };
@@ -592,6 +620,7 @@ function tick(now) {
   voidSea.scale.set(span, span, 1);
   voidSea.position.y = (-12000 / 9000) * state.verticalScale - 0.02;
   updateCamera(state);
+  wxFx.update(state, now);
   city.update(state);
   state.cityActive = city.lodGround;
   state.terrainDrop = city.terrainDrop;
@@ -610,6 +639,11 @@ function tick(now) {
     busyUntil = now + 600; // features resample their heights a moment later
   }
   if (terrain.loading || now < busyUntil) needsRender = true;
+  if (now - lastWxPill > 1000) {
+    lastWxPill = now;
+    updateWeatherPill();
+  }
+  if (wxFx.takeDirty(now)) needsRender = true;
   const d = city.takeDirty(now, now - lastActive < 8000);
   if (d === 2) needsRender = true;
   if (needsRender) lastActive = now;

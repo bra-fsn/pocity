@@ -17,6 +17,7 @@ import {
   plotId,
   slopeDeg,
 } from "./rules.js";
+import { CATEGORIES, MATCH_RADIUS_M, MAX_BUSINESSES, classifyPlot, classifyPoi, colourOf, isCivicCat } from "./poi-categories.js";
 
 const GRID = 64; // ground cells per side
 const NG = GRID + 1;
@@ -1456,7 +1457,11 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
         top_m: Math.round(topMax * 10) / 10,
         slope_deg: Math.round(slope * 10) / 10,
         buildable: isBuildable(slope, inWater),
-        kind: rawH <= 9 ? "house" : rawH <= 25 ? "block" : "tower",
+        shape: rawH <= 9 ? "house" : rawH <= 25 ? "block" : "tower",
+        kind: "residential", // set by the POI pass below
+        category: "",
+        rank: 99,
+        businesses: [],
         lon,
         lat,
         cx: cxu,
@@ -1519,6 +1524,203 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
       }
     }
   }
+  mark("plotnames");
+
+  // ---- businesses: POI points -> footprints, then kind / category ----------
+  const poiStats = { total: 0, business: 0, matched: 0, near: 0, unmatched: 0, perCat: {}, ms: 0 };
+  let awningCount = 0;
+  if (plots.length) {
+    const tP = performance.now();
+    const packed = new Float32Array(plotRingLen);
+    {
+      let o = 0;
+      for (const part of plotRingParts) {
+        packed.set(part, o);
+        o += part.length;
+      }
+    }
+    // uniform grid over the footprint boxes, inflated by the snap radius
+    const GB = 64;
+    const margin = MATCH_RADIUS_M / K;
+    const cells = new Array(GB * GB);
+    plots.forEach((p, pi) => {
+      const [x0, z0, x1, z1] = p.bbox;
+      const i0 = Math.max(0, Math.floor((x0 - margin) * GB));
+      const i1 = Math.min(GB - 1, Math.floor((x1 + margin) * GB));
+      const j0 = Math.max(0, Math.floor((z0 - margin) * GB));
+      const j1 = Math.min(GB - 1, Math.floor((z1 + margin) * GB));
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const c = j * GB + i;
+          if (cells[c]) cells[c].push(pi);
+          else cells[c] = [pi];
+        }
+      }
+    });
+    const edgeDistM = (ring, n, x, z) => {
+      let best = Infinity;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const ax = ring[j * 2] * K;
+        const az = ring[j * 2 + 1] * K;
+        const ex = ring[i * 2] * K - ax;
+        const ez = ring[i * 2 + 1] * K - az;
+        const l2 = ex * ex + ez * ez;
+        let t = l2 > 0 ? ((x * K - ax) * ex + (z * K - az) * ez) / l2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const d = Math.hypot(x * K - ax - ex * t, z * K - az - ez * t);
+        if (d < best) best = d;
+      }
+      return best;
+    };
+    const matchPoint = (x, z) => {
+      const cand = cells[Math.floor(z * GB) * GB + Math.floor(x * GB)];
+      if (!cand) return null;
+      for (const pi of cand) {
+        const [x0, z0, x1, z1] = plots[pi].bbox;
+        if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+        const p = plots[pi];
+        if (pip(packed.subarray(p.off * 2, (p.off + p.len) * 2), p.len, x, z)) return { pi, near: false };
+      }
+      let bestD = MATCH_RADIUS_M;
+      let bestPi = -1;
+      for (const pi of cand) {
+        const p = plots[pi];
+        const [x0, z0, x1, z1] = p.bbox;
+        if (x < x0 - margin || x > x1 + margin || z < z0 - margin || z > z1 + margin) continue;
+        const d = edgeDistM(packed.subarray(p.off * 2, (p.off + p.len) * 2), p.len, x, z);
+        if (d <= bestD) {
+          bestD = d;
+          bestPi = pi;
+        }
+      }
+      return bestPi >= 0 ? { pi: bestPi, near: true } : null;
+    };
+    const found = new Array(plots.length);
+    for (const f of layerOf("poi")) {
+      if (f.type !== 1) continue;
+      poiStats.total++;
+      const cat = classifyPoi(f.props.class, f.props.subclass);
+      if (!cat) continue;
+      const g = f.geom[0];
+      const x = g[0];
+      const z = g[1];
+      if (x < 0 || x >= 1 || z < 0 || z >= 1) continue;
+      poiStats.business++;
+      const m = matchPoint(x, z);
+      if (!m) {
+        poiStats.unmatched++;
+        continue;
+      }
+      if (m.near) poiStats.near++;
+      else poiStats.matched++;
+      const nm = f.props["name:latin"] || f.props.name_en || f.props.name || "";
+      (found[m.pi] || (found[m.pi] = [])).push({
+        cat, cls: String(f.props.class), sub: String(f.props.subclass || ""), name: String(nm),
+        rank: typeof f.props.rank === "number" ? f.props.rank : 50,
+      });
+    }
+    const luOf = (p) => {
+      const c = mask[Math.min(MASKN - 1, (p.cz * MASKN) | 0) * MASKN + Math.min(MASKN - 1, (p.cx * MASKN) | 0)];
+      return c === C.RES ? "residential" : c === C.COM ? "commercial" : c === C.IND ? "industrial" : c === C.INST ? "institution" : "";
+    };
+    plots.forEach((p, pi) => {
+      let list = found[pi] || [];
+      if (list.length > 1) {
+        // most important first, named before unnamed; drop exact repeats
+        list.sort((a, b) => a.rank - b.rank || (b.name ? 1 : 0) - (a.name ? 1 : 0));
+        const seen = new Set();
+        list = list.filter((b) => {
+          const k = `${b.cat}|${b.name}`;
+          if (b.name && seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+      }
+      const res = classifyPlot(list, { landuse: luOf(p), heightM: p.height_m / HEIGHT_EXAGGERATION, areaM2: p.area_m2 });
+      p.kind = res.kind;
+      p.category = res.category;
+      if (list.length) {
+        const prim = list.find((b) => b.cat === res.category) || list[0];
+        p.rank = prim.rank;
+        // primary first in the list
+        const ordered = [prim, ...list.filter((b) => b !== prim)].slice(0, MAX_BUSINESSES);
+        p.businesses = ordered.map((b) => ({ cat: b.cat, cls: b.cls, sub: b.sub, name: b.name }));
+        for (const b of p.businesses) poiStats.perCat[b.cat] = (poiStats.perCat[b.cat] || 0) + 1;
+        const named = ordered.find((b) => b.name);
+        if (named) p.name = prim.name || named.name;
+      }
+    });
+    poiStats.ms = Math.round((performance.now() - tP) * 10) / 10;
+
+    // ---- storefront awnings on shop buildings (part of the building mesh) ----
+    if (detail) {
+      const AWN_CREAM = [255, 246, 224];
+      const occAt = (x, z) => {
+        const i = Math.floor((x / K) * OCCN);
+        const j = Math.floor((z / K) * OCCN);
+        return i < 0 || j < 0 || i >= OCCN || j >= OCCN ? 0 : occ[j * OCCN + i];
+      };
+      for (const p of plots) {
+        if (p.kind === "civic" || !p.category || isCivicCat(p.category)) continue;
+        const base = CATEGORIES[p.category];
+        if (!base) continue;
+        const col = hex(colourOf(p.category));
+        const ring = packed.subarray(p.off * 2, (p.off + p.len) * 2);
+        const n = p.len;
+        const ringM = new Float64Array(n * 2);
+        for (let i = 0; i < n * 2; i++) ringM[i] = ring[i] * K;
+        const edges = [];
+        for (let i = 0, j = n - 1; i < n; j = i++) {
+          const ax = ringM[j * 2];
+          const az = ringM[j * 2 + 1];
+          const bx = ringM[i * 2];
+          const bz = ringM[i * 2 + 1];
+          const ex = bx - ax;
+          const ez = bz - az;
+          const L = Math.hypot(ex, ez);
+          if (L < 3) continue;
+          let nx = ez / L;
+          let nz = -ex / L;
+          const mx = (ax + bx) / 2;
+          const mz = (az + bz) / 2;
+          if (pip(ringM, n, mx + nx * 0.4, mz + nz * 0.4)) {
+            nx = -nx;
+            nz = -nz;
+          }
+          if (occAt(mx + nx * 2.5, mz + nz * 2.5) === 1) continue; // faces a neighbour
+          const road = occAt(mx + nx * 5, mz + nz * 5) === 2 || occAt(mx + nx * 3, mz + nz * 3) === 2;
+          edges.push({ ax, az, bx, bz, nx, nz, L, mx, mz, score: L * (road ? 2 : 1) });
+        }
+        edges.sort((a, b) => b.score - a.score);
+        for (const e of edges.slice(0, 1)) {
+          const gy = surfM(e.mx, e.mz);
+          const y0 = gy + 2.3;
+          if (y0 + 1 > p.base_m + p.height_m) continue;
+          const nseg = e.L < 4 ? 1 : Math.min(5, Math.round(e.L / 2.2));
+          const D = 0.9;
+          for (let s = 0; s < nseg; s++) {
+            const t0 = s / nseg;
+            const t1 = (s + 1) / nseg;
+            const x0 = e.ax + (e.bx - e.ax) * t0;
+            const z0 = e.az + (e.bz - e.az) * t0;
+            const x1 = e.ax + (e.bx - e.ax) * t1;
+            const z1 = e.az + (e.bz - e.az) * t1;
+            const c = s % 2 === 0 ? col : AWN_CREAM;
+            buildings.wall(x0 + e.nx * D, z0 + e.nz * D, x1 + e.nx * D, z1 + e.nz * D, y0, y0 + 0.5, e.nx, e.nz, c, c, 0, 0, -1000, -1000);
+            const top = [c[0] * 1.06, c[1] * 1.06, c[2] * 1.06];
+            const qa = [x0, y0 + 1.0, z0];
+            const qb = [x1, y0 + 1.0, z1];
+            const qc = [x1 + e.nx * D, y0 + 0.5, z1 + e.nz * D];
+            const qd = [x0 + e.nx * D, y0 + 0.5, z0 + e.nz * D];
+            buildings.tri(qa[0], qa[1], qa[2], qb[0], qb[1], qb[2], qc[0], qc[1], qc[2], top[0], top[1], top[2], e.nx * 0.5, 1, e.nz * 0.5);
+            buildings.tri(qa[0], qa[1], qa[2], qc[0], qc[1], qc[2], qd[0], qd[1], qd[2], top[0], top[1], top[2], e.nx * 0.5, 1, e.nz * 0.5);
+            awningCount += 4;
+          }
+        }
+      }
+    }
+  }
+  mark("businesses");
 
   // ---- named streets (labels + plot addresses) --------------------------
   const labels = [];
@@ -1750,6 +1952,8 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
       features: featureCount,
       buildings: featureCount,
       trees: nTrees,
+      poi: poiStats,
+      awningTris: awningCount,
       triangles: Object.values(layers).reduce((s, l) => s + l.position.length / 9, 0),
     },
     K,

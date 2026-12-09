@@ -91,7 +91,12 @@ Output message:
   trees: Float32Array, // stride 5: x, y(m), z, scale, variant (0 blob, 1 pine, 2 tall)
   plots: [             // building footprints = biddable land
     { id, off, len,    // ring = plotRings.subarray(off*2, (off+len)*2): local x,z pairs
-      area_m2, height_m, base_m, top_m, slope_deg, buildable, kind,
+      area_m2, height_m, base_m, top_m, slope_deg, buildable,
+      shape,            // 'house' | 'block' | 'tower' (height class, was `kind`)
+      kind,             // 'residential' | 'commercial' | 'civic' | 'mixed'
+      category,         // primary business/civic category id, '' if none
+      rank,             // POI rank of the primary business (lower = more important, 99 none)
+      businesses,       // [{ cat, cls, sub, name }] primary first, max 6
       lon, lat, cx, cz, bbox: [x0, z0, x1, z1],
       name?, housenumber?, street? }
   ],
@@ -134,6 +139,28 @@ The main thread turns `off/len` into `plot.ring` (a subarray) and adds
   and the bank ring is clamped to ≤ 1.2 m above the water (sand coloured on
   lakes and sea, not rivers).
 
+### Businesses (POI matching)
+
+`web/js/city/poi-categories.js` (shared with the future server, no deps) maps
+OpenMapTiles `poi` class/subclass to the 13 business categories of
+game-design.md plus civic kinds (school, university, hospital, clinic, bank,
+police, fire_station, townhall, place_of_worship, library, museum). It also
+holds category colours, price multipliers (`CATEGORIES[cat].mult`,
+`KIND_MULT`, `priceMultiplier(plot)`), civic jobs (`jobsOf`) and
+`classifyPlot()` (kind/category rule). Street furniture maps to `null`.
+
+`build.js` puts each POI into the plot ring containing it (64x64 uniform grid
+over the footprint boxes, inflated by 8 m); a point outside every ring snaps
+to the nearest footprint within `MATCH_RADIUS_M` (8 m). Kind: strong civic
+POIs win (unless a clearly commercial block, >= 3 shops in commercial landuse);
+shops make `commercial`, or `mixed` for a tall residential block with <= 2
+shops; with no POI the landuse under the centroid plus height decide.
+Civic plots cannot be bought (`status: 'public'` in game state). Stats:
+`stats.poi = { total, business, matched, near, unmatched, perCat, ms }`.
+Shop buildings (not civic) also get one striped awning (category colour/cream)
+on their longest street-facing edge, in the `buildings` layer (detail only;
+`stats.awningTris`).
+
 ## Main thread (web/js/city/chunks.js, style.js)
 
 - Manages the pool, the LRU, `BufferGeometry` per layer from the transferred
@@ -168,6 +195,10 @@ The main thread turns `off/len` into `plot.ring` (a subarray) and adds
   plots that have a non-free state or are selected.
 - Labels: pooled canvas sprites (≤ 40), screen-space de-overlap, ranked,
   faded by zoom (streets ≥ 15, POIs ≥ 16).
+- Badges (`badges.js`): category icons (canvas atlas, drawn in code) as one
+  instanced screen-sized quad mesh above plots with a `category`. From zoom 15.3
+  (faded to 15.7), best POI rank first, <= 150, screen-space overlap skipped;
+  recomputed when the camera/chunk set changes.
 - On-demand rendering: main.js renders only when the camera, canvas size,
   terrain/feature state or `city.takeDirty(now)` changed (chunk arrival, plot
   state, water animation throttled to ~30 fps while water is in view).
@@ -338,8 +369,10 @@ Game-style overlay: chunky rounded panels, bold rounded font, icon buttons.
   owned plots, current city name, clock. Top-right: settings/map buttons.
 - Bottom: tool bar (Inspect, Bid, Build, Zones, Nature, Demolish — only
   Inspect/Bid/Build active for now).
-- Plot card when a plot is selected: name/address, area, slope + buildable
-  badge, status, price, bid controls.
+- Plot card when a plot is selected: business name + category ("Café · NPC-run")
+  or address/kind label, other businesses in the building, area, slope, status,
+  price, bid controls ("Buy business" on shops; civic buildings show "Public"
+  and "Workplace for: ..."). New strings go through `web/js/i18n.js` `t(key, params)` (en + hu).
 - Toasts for events (outbid, won plot).
 - Globe-mode readout (coords/elevation/relief) and Place selector stay, but
   restyled to match.

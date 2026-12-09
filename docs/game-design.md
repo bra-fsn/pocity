@@ -68,6 +68,12 @@ straight into the live world, with no sign-up wall (see Spectator mode).
 ## Coins: one global currency
 
 - **Faucets** (coins created):
+  - **the starter grant**, the same for everyone. It is worth about one
+    month of rent plus food in a median-priced city, so it lasts about a
+    week in Monaco and about three months in a village: where you start
+    is a real choice. There is no free first plot. The first session ends
+    with picking a home on the rental map, a cheap home bought with a
+    mortgage, or a park bench.
   - **wages**, paid hourly while the avatar is at work;
   - spending by NPC residents at player businesses.
 - **Sinks** (coins destroyed):
@@ -214,7 +220,72 @@ real businesses that players or NPCs run.
 
 Low needs reduce work output (wage and XP). That is why people spend, and
 where player businesses get their customers. The budget setting caps
-daily spending. You can nudge it ("go here
+daily spending.
+
+### The bond: your little person in the real world
+
+The goal is a Tamagotchi-style attachment, made of small daily moments
+rather than chores. The avatar lives in *your* real streets, so its life
+overlaps yours.
+
+- **A face that tells you how it's doing.** A portrait always sits in the
+  HUD. Its expression and posture show its needs and mood: happy, hungry,
+  tired, bored. One glance tells you what it needs.
+- **Two ten-second choices a day** (optional):
+  - *Morning:* "Where shall I have lunch?" You get three real nearby
+    places to choose from.
+  - *Evening:* "What shall I do tonight?" You get three options matched
+    to its hobbies.
+  - A choice gives a small boost; skipping is fine, and the avatar
+    decides itself. Choices shape its **traits**, for example *foodie*,
+    *sporty*, *night owl*, *bookworm*, *explorer*. Traits shift its
+    preferences and unlock cosmetics.
+- **The diary.** Each day the avatar writes three or four short lines,
+  built from facts and localised templates:
+  > *"Croissant at Gerbeaud again — they know my order now. Rain all
+  > afternoon, so I read at the library. Tired, early night."*
+
+  It is shareable as a postcard image. The facts are real: the place it
+  visited, the **real local weather**, and its needs. No LLM free text is
+  needed.
+- **My places (being a regular).** Every real place has a familiarity
+  level from the avatar's visits: new, then known, then regular, then
+  favourite.
+  - Being a regular at a place gives small perks there (cheaper, better
+    mood).
+  - If the place is run by a player, the owner sees "14 regulars", which
+    ties players to each other.
+  - Real-world Landmark offers unlock at "regular" and above.
+- **The city passport.** Each city has a sticker book: one stamp per
+  business category, plus parks, viewpoints and museums the avatar has
+  visited.
+  - Completing a district or a city gives XP, a title and a small coin
+    reward.
+  - It pulls players to explore their real neighbourhood, and later new
+    cities.
+- **Neighbours.** Avatars that keep meeting at the same places (same café,
+  same gym) become *acquaintances*, then *friends*. Friends:
+  - wave to each other;
+  - show up in each other's diaries ("Met Anna at the gym");
+  - can co-own a business.
+  - Interaction uses preset greetings only, in line with Safety.
+- **Real life rhythm.** Real weather (Open-Meteo, a free API) changes the
+  routine: rainy days mean indoor hobbies, sunny days mean parks. Real
+  local time, sunrise, sunset and public holidays are also used. The
+  avatar is awake when you are.
+- **No guilt.** The avatar never dies, gets sick or leaves.
+  - Neglect only makes it slower and grumpier: lower wage and XP. It
+    recovers within a day of care.
+  - It sends at most one notification a day ("I'm starving — pick
+    lunch?"), and only if you opt in.
+  - After a long absence you get the *While you were away* diary, not a
+    punishment.
+- **Later, optional: "I'm here too".**
+  - If you are physically at a real place (a one-tap, opt-in location
+    check, never tracked in the background), your avatar can meet you
+    there.
+  - You get a bonus stamp, and the Landmark offer unlocks immediately.
+  - This is where the game and the real city meet, with no tracking. You can nudge it ("go here
 now") or follow it with "Find me". Only what is near the camera is
 animated. Everywhere else is computed coarsely on the server, once per
 hourly tick.
@@ -237,6 +308,29 @@ hourly tick.
     level.
 - **Effect on play:** savings slowly lose value where prices outpace
   wages. That is a natural push to invest in property or a business.
+
+## Real weather
+
+- **Precalculated from open model data, from day one.** There are no
+  weather API calls and no per-viewer requests. The full pipeline is in
+  [weather.md](weather.md).
+  - A local job pulls the **NOAA GFS** global forecast (public domain,
+    0.25°, from AWS Open Data with no key and no rate limit) every 6 hours.
+  - It bakes **hourly global weather textures** (cloud, precipitation
+    rate and type, temperature, wind, visibility) and serves them as
+    static files.
+  - Clients download the current and next hour and blend between them by
+    the minute. Server cost is the same at any player count.
+- **On the map:** rain streaks and wet, glossy roads; snow that slowly
+  whitens roofs; drifting cloud shadows and overcast light; fog haze; wind
+  in trees and on water; lightning in storms. Zoomed out it looks like a
+  stylised radar. The effects run only on screen and scale down on weak
+  devices.
+- **In play:**
+  - rain moves avatars indoors (cafés, cinemas, libraries) and heat sends
+    them out for ice cream, so weather shifts demand per business category;
+  - the diary mentions the weather;
+  - storms feed disaster risk and insurance.
 
 ## Events: disasters and the news
 
@@ -379,6 +473,31 @@ OSM places.
     or person is impersonated.
   - The real name returns if the place goes back to the pool.
 
+### Running a business: one screen
+
+The owner sets only three things:
+
+| Setting | Options |
+|---|---|
+| Price level | Budget, standard or premium: 0.8×, 1.0× or 1.3× the local reference price |
+| Opening hours | Day, evening or late |
+| Staff | 1 up to a cap set by the building's floor area. NPCs, or hired players, at the local wage or more |
+
+The game works out everything else:
+
+- **Quality** comes from staffing per capacity, building condition and
+  looks upgrades.
+- **Customers** are a share of the category's local demand within about
+  800 m walking distance, against nearby competitors, both NPC and
+  player. The share is weighted by quality, price and distance.
+- **Costs are automatic.** There is no stock management.
+  - Stock is a fixed share of revenue per category, from real industry
+    margins: for example about 30% for a café and about 75% for
+    groceries.
+  - Then wages, rent, upkeep and sales tax.
+- **The screen** shows today's profit, a 30-day chart and one actionable
+  hint, such as "Full at lunch — add staff".
+
 ## Safety by design
 
 **Abuse should be impossible by construction, not just moderated.**
@@ -424,7 +543,14 @@ OSM places.
   unknown, the visitor lands in a featured city. There is no splash
   screen and no sign-up wall.
 - A **search box** (place and address geocoding) is active for spectators
-  too.
+  too. It is powered by **Photon**, an OSM-based geocoder that is
+  multilingual and fast at autocomplete.
+  - **Prototype:** the public komoot instance, through our caching nginx
+    proxy and within its fair-use policy.
+  - **Before launch:** our own Photon instance. A planet index fits on
+    one server.
+  - **No Google or Mapbox geocoding:** their terms restrict storing
+    results and showing them on other maps.
 - You can pan, zoom, rotate and inspect plots and city pages, and watch
   the procedural city life. All game controls are visible but greyed out.
   **Register** is the only active button, and it opens a short sign-up:
@@ -451,6 +577,40 @@ OSM places.
     launch.
 - **Launch set** (suggested): English, Hungarian, German, Spanish,
   French, Portuguese, Japanese.
+
+## Monetization
+
+**Never sell power.** In one shared economy, anything bought with money
+that turns into an advantage is felt by every other player.
+
+- **Not done, ever:**
+  - selling coins;
+  - selling in-game ownership of real places for money;
+  - any cash-out.
+  - Coins have no monetary value and cannot be traded for money; the
+    terms of service say so.
+- **Citizen+ subscription** (about €4–6 a month). It buys comfort and
+  looks:
+  - extra building styles and decorations from the safe catalogue;
+  - avatar outfits;
+  - longer history charts;
+  - rental-map alerts and push notifications;
+  - seasonal collections tied to real holidays in each country.
+- **Cosmetics shop:** one-off purchases from the same curated catalogue.
+- **Landmarks (B2B).** Real businesses claim and verify their place: real
+  name and sign, opening hours, real-world offers, and stats. The place
+  is protected from player takeover. Details are in
+  [business-landmarks.md](business-landmarks.md).
+- **Later:**
+  - sponsored, clearly labelled city events from tourism boards and
+    cities;
+  - education licences for schools, since councils, taxes and the
+    economy make a civics and economics sandbox.
+- **Web first.** Payments go through a payment provider such as Stripe on
+  the web. App stores take 15–30% and add rules about virtual currency.
+- **Costs stay low by design.** Spectators get cached data only, and
+  untouched NPC plots cost nothing, so a small paying share can carry the
+  game.
 
 ## Architecture (services)
 
@@ -481,14 +641,11 @@ crime, custom building editors and live traffic data.
    economy.
 3. Housing (homeless, rent, own, landlord), taxes and repossession.
 4. Avatars: routines, commuting, travel and "Find me". Real day and night.
+   Then the bond: the portrait with its mood, two daily choices, the
+   diary, My places and real weather. The passport and neighbours come
+   next.
 5. The reality service: rates, then hazard events.
 6. Banks, councils and elections.
 
 ## Open questions
 
-- **Business economics:** how a player sets prices and quality, and what
-  they cost (stock, staff wages, rent). This needs a one-screen model.
-- **Geocoding at scale:** host our own Photon or Nominatim instance, or
-  use a paid provider.
-- **Starter grant size:** enough for a month's rent in an average city,
-  or less, so homelessness is a real first choice?
