@@ -120,6 +120,19 @@ try {
 export const setLang = (l) => { if (DICTS[l]) lang = l; };
 export const getLang = () => lang;
 
+/**
+ * Merge a module's own messages into the dictionaries, so each feature
+ * module can own its strings without editing this file:
+ *   registerMessages({ en: { "rent.title": "Rentals" }, hu: { … } });
+ * Locales not seen before are created; earlier keys are never overwritten.
+ */
+export function registerMessages(byLocale) {
+  for (const [loc, msgs] of Object.entries(byLocale || {})) {
+    const dict = (DICTS[loc] ??= {});
+    for (const [k, v] of Object.entries(msgs)) if (!(k in dict)) dict[k] = v;
+  }
+}
+
 /** t("plot.workplaceFor", { jobs: "Nurse" }) */
 export function t(key, params) {
   let s = DICTS[lang][key] ?? en[key] ?? key;

@@ -1,0 +1,44 @@
+# Contract: object storage (S3)
+
+**Locally:** [Floci](https://www.floci.io/) S3 at `http://floci:4566` (the
+compose service is `floci`), region `eu-central-1`, with credentials
+`test`/`test` and **path-style** addressing. **In production:** any
+S3-compatible store (R2). Code reads these variables and never hard-codes
+an endpoint:
+
+```
+S3_ENDPOINT=http://floci:4566
+S3_REGION=eu-central-1
+S3_ACCESS_KEY_ID=test
+S3_SECRET_ACCESS_KEY=test
+S3_FORCE_PATH_STYLE=true
+S3_BUCKET_WORLD=terra-world        # public-read content, served through the edge
+S3_BUCKET_PRIVATE=terra-private    # never served publicly
+```
+
+T01's `s3-init` job creates both buckets.
+
+## Public bucket `terra-world`
+
+The nginx edge serves it at **`/world/…`**, proxying to
+`${S3_ENDPOINT}/${S3_BUCKET_WORLD}/…`, with HTTP range requests passed
+through (PMTiles needs them).
+
+| Key | Writer | Content | Cache-Control |
+|---|---|---|---|
+| `tiles/basemap.pmtiles` | T06 | OpenMapTiles-schema vector tiles z0–14 for the configured extract (Planetiler) | `public, max-age=86400` |
+| `tiles/terrain.pmtiles` | T06 | Terrarium-encoded PNG elevation tiles: z0–7 global, z8–14 for the extract bbox, z15 for `TERRAIN_DETAIL_BBOX` | `public, max-age=86400` |
+| `tiles/manifest.json` | T06 | `{"extract":"hungary","built_at":"…","bbox":[w,s,e,n],"basemap":{"minzoom":0,"maxzoom":14},"terrain":{…}}` | `max-age=300` |
+| `wx/latest.json` | T08 | Weather manifest ([weather.md](../../weather.md)) | `max-age=300` |
+| `wx/<cycle>/<valid>/a.png`, `b.png` | T08 | Weather frames | `public, max-age=31536000, immutable` |
+| `snap/index.json` | T18 | `{"hour":"…","cities":[{"city_id", "name", "members", "lon", "lat", "updated_hour"}]}` | `max-age=60` |
+| `snap/city/<city_id>.json` | T18 | Public city snapshot: `{city_id, hour, rules, members, council, metrics: CityMetrics, events_24h:[…]}` | `max-age=60` |
+| `snap/tiles/14/<x>/<y>.json` | T18 | Per-z14-tile layer data for the map: `{"hour":…, "plots":{"<plot_id>":{"s":"owned"\|"bankrupt"\|"landmark","o":"<display_name>"?,"oid":"<account_id>"?,"b":"<category>"?,"r":<rent_per_day>?,"v":<vacant 0/1>?,"fs":<fire_sale_price>?,"c":[lon,lat],"g":[[lon,lat],…],"h":<height_m>?}}, "rentals":{"count":n,"min":…,"max":…}}`. Each plot carries its centroid `c` and simplified outer ring `g` (about 1 m tolerance, at most 64 points), so layers can draw overlays without plot IDs in the vector tiles. It contains only plots with game rows, plus a computed NPC vacancy summary. A tile with no game rows gets no file (the client treats a 404 as empty) | `max-age=60` |
+
+## Private bucket `terra-private`
+
+| Prefix | Writer | Content |
+|---|---|---|
+| `reality/raw/<source>/<date>/…` | T07 | Raw downloaded datasets (CSV/JSON), kept for reproducibility |
+| `config/bundles/<version>.json` | T04 (configctl) | An archive of every published bundle |
+| `backups/…` | ops (later) | Database backups and WAL |
