@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garage experiment: vehicles, fuel and petrol stations</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #fff; --ink: #1f2430; --muted: #6a7080; --line: #dcd8cf;
+    --accent: #2f6fdb; --good: #2a9d5c; --warn: #d98a1c; --bad: #c8453b; --road: #b9b4a8; --road2: #9a948a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --card: #1d2129; --ink: #e8e9ee; --muted: #959bab; --line: #343a47; --accent: #6aa0ff; --good: #4cc47f; --warn: #f0a93b; --bad: #ef6b60; --road: #3b4150; --road2: #565d70; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header, main { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  header { padding-top: 16px; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 12px; }
+  nav { display: flex; gap: 6px; margin: 12px 0; }
+  nav button, .btn { border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 6px 14px; border-radius: 6px; cursor: pointer; font: inherit; }
+  nav button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .panel[hidden] { display: none; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+  label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
+  label.row { flex-direction: row; align-items: center; gap: 6px; }
+  select, input[type=number] { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--ink); }
+  input[type=range] { width: 170px; }
+  .out { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .kpi b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .kpi span { color: var(--muted); font-size: 12px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+  svg { display: block; width: 100%; height: auto; }
+  svg text { fill: var(--muted); font: 11px system-ui, sans-serif; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  tbody tr[data-id] { cursor: pointer; }
+  tbody tr.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .scroll { overflow-x: auto; }
+  .tag { padding: 1px 7px; border-radius: 9px; font-size: 12px; color: #fff; }
+  .tag.good { background: var(--good); } .tag.close { background: var(--warn); } .tag.bad { background: var(--bad); } .tag.base { background: var(--muted); }
+  .diary { max-height: 300px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+  .diary li { padding: 3px 0; border-bottom: 1px solid var(--line); }
+  .diary li.fuel { color: var(--warn); } .diary li.fb { color: var(--bad); }
+  .diary small { color: var(--muted); margin-right: 6px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
+  .note { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .st { cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Garage experiment</h1>
+  <p class="sub">Cars as garage items, fuel as an automatic cost line, petrol stations as player businesses. Simulated, in coins (1 coin = 1 PPP dollar), Budapest. Nothing here touches the game.</p>
+  <nav role="tablist">
+    <button role="tab" id="tab-commute" aria-selected="true">Commute month</button>
+    <button role="tab" id="tab-station" aria-selected="false">Petrol station</button>
+  </nav>
+</header>
+<main>
+  <section class="panel" id="p-commute">
+    <div class="controls">
+      <label>Avatar <select id="profile"></select></label>
+      <label>Vehicle <select id="vehicle"></select></label>
+      <label>Wallet at day 0 <input type="number" id="wallet" min="0" step="50" style="width:90px"></label>
+      <label>Fuel price level <span class="out" id="fuelMultOut">100 %</span><input type="range" id="fuelMult" min="50" max="200" step="5" value="100"></label>
+      <label>Time is worth <span class="out" id="votOut">50 % of wage</span><input type="range" id="vot" min="10" max="200" step="5" value="50"></label>
+      <label class="row"><input type="checkbox" id="home" checked> charger at home (EV)</label>
+      <label>Weather seed <input type="number" id="seed" min="1" max="999" value="3" style="width:64px"></label>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid">
+      <div class="card"><h2>Wallet over 30 days</h2><div id="wallet-chart"></div><div class="legend" id="wallet-legend"></div></div>
+      <div class="card"><h2>Fuel stops on the map</h2><div id="map"></div><div class="legend" id="map-legend"></div></div>
+    </div>
+    <div class="card" style="margin-bottom:12px"><h2>Is it worth it for this commute?</h2><div class="scroll" id="compare"></div>
+      <p class="note">Same month and weather for every row, rich start so nobody is held back by an empty wallet. Net benefit = minutes saved over transit valued at the slider's share of the wage, minus extra cost over transit including depreciation. Click a row to simulate it above.</p></div>
+    <div class="card"><h2>Diary</h2><ul class="diary" id="diary"></ul></div>
+  </section>
+
+  <section class="panel" id="p-station" hidden>
+    <div class="controls">
+      <label>Station <select id="station" style="max-width:340px"></select></label>
+      <label>Your pump price <span class="out" id="priceOut"></span><input type="range" id="price" min="93" max="115" step="0.5" value="100"></label>
+      <label>Street price level <span class="out" id="sFuelOut">100 %</span><input type="range" id="sFuel" min="50" max="200" step="5" value="100"></label>
+      <label>Real traffic simulated <span class="out" id="trafficOut">100 %</span><input type="range" id="traffic" min="10" max="150" step="5" value="100"></label>
+      <label class="row"><input type="checkbox" id="shop" checked> shop margin</label>
+      <label class="row"><input type="checkbox" id="taxMargin" checked> sales tax on margin only (off: 8 % of sales)</label>
+    </div>
+    <div class="kpis" id="skpis"></div>
+    <div class="grid">
+      <div class="card"><h2>Stations in the extract</h2><div id="smap"></div><div class="legend" id="smap-legend"></div></div>
+      <div class="card"><h2>Profit against price</h2><div id="curve"></div><p class="note" id="curve-note"></p>
+        <h2 style="margin-top:12px">Customers and profit by day</h2><div id="daily"></div></div>
+    </div>
+    <div class="card"><h2>Competitors within 700 m</h2><div class="scroll" id="comp"></div></div>
+  </section>
+</main>
+<script type="module" src="demo.js"></script>
+</body>
+</html>

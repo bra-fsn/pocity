@@ -1,0 +1,80 @@
+// Avatar profiles in Budapest. Coordinates are real places; elevations are
+// rounded metres above sea level (the demo replaces them with values read from
+// the game's terrain tiles when they load). Wages are the HU snapshot in
+// docs/reference/contracts/config.md: ISCO major group 4 (clerks) 16 coins/h,
+// group 5 (service) 12 coins/h, junior multiplier 0.8. Rent is a 60 m2 flat
+// (config/BALANCE.md: 32.96 coins/day), food 16.37 coins/day.
+export const PROFILES = [
+  {
+    id: "short",
+    name: "Short hop: Józsefváros to Deák tér",
+    blurb: "A junior barista two tram stops from work.",
+    wagePerHour: 9.6,
+    workHours: 8,
+    rentDay: 21.97,
+    foodDay: 16.37,
+    startWallet: 1200,
+    roughness: 3,
+    hwyShare: { work: 0, shop: 0, leisure: 0.1 },
+    places: {
+      home: { name: "Józsefváros", lon: 19.0765, lat: 47.4885, elev: 104 },
+      work: { name: "Deák tér", lon: 19.0540, lat: 47.4972, elev: 104 },
+      shop: { name: "Rákóczi tér market", lon: 19.0830, lat: 47.4900, elev: 106 },
+      leisure: { name: "Margaret Island", lon: 19.0470, lat: 47.5280, elev: 104 },
+    },
+  },
+  {
+    id: "classic",
+    name: "Classic commute: Kispest to Váci út",
+    blurb: "A clerk on the south-east edge, an office in the north of Pest.",
+    wagePerHour: 16,
+    workHours: 8,
+    rentDay: 32.96,
+    foodDay: 16.37,
+    startWallet: 2500,
+    roughness: 3,
+    hwyShare: { work: 0.35, shop: 0.05, leisure: 0.3 },
+    places: {
+      home: { name: "Kispest", lon: 19.1500, lat: 47.4605, elev: 125 },
+      work: { name: "Váci út offices", lon: 19.0560, lat: 47.5200, elev: 105 },
+      shop: { name: "Kispest centre", lon: 19.1380, lat: 47.4650, elev: 124 },
+      leisure: { name: "Városliget", lon: 19.0830, lat: 47.5155, elev: 106 },
+    },
+  },
+  {
+    id: "hills",
+    name: "Hilly: Hűvösvölgy to Nyugati",
+    blurb: "A clerk living in the Buda hills, working by the Nagykörút.",
+    wagePerHour: 16,
+    workHours: 8,
+    rentDay: 32.96,
+    foodDay: 16.37,
+    startWallet: 2500,
+    roughness: 12,
+    hwyShare: { work: 0.2, shop: 0, leisure: 0.2 },
+    places: {
+      home: { name: "Hűvösvölgy", lon: 18.9805, lat: 47.5395, elev: 260 },
+      work: { name: "Nyugati", lon: 19.0560, lat: 47.5100, elev: 103 },
+      shop: { name: "Moszkva tér", lon: 19.0280, lat: 47.5070, elev: 150 },
+      leisure: { name: "Gellért Hill", lon: 19.0470, lat: 47.4860, elev: 190 },
+    },
+  },
+  {
+    id: "long",
+    name: "Long: Rákoshegy to Váci út",
+    blurb: "A commuter on the far east edge: long, mostly arterial.",
+    wagePerHour: 16,
+    workHours: 8,
+    rentDay: 21.97,
+    foodDay: 16.37,
+    startWallet: 2500,
+    roughness: 3,
+    hwyShare: { work: 0.55, shop: 0.1, leisure: 0.4 },
+    places: {
+      home: { name: "Rákoshegy", lon: 19.2000, lat: 47.5020, elev: 135 },
+      work: { name: "Váci út offices", lon: 19.0560, lat: 47.5250, elev: 105 },
+      shop: { name: "Rákoshegy centre", lon: 19.1900, lat: 47.5060, elev: 134 },
+      leisure: { name: "Margaret Island", lon: 19.0470, lat: 47.5280, elev: 104 },
+    },
+  },
+];
