@@ -8,3 +8,7 @@ v/
 __pycache__/
 *.pyc
 experiments/*/target/
+.syncthing.*
+*.sync-conflict-*
+.stfolder/
+.stversions/
