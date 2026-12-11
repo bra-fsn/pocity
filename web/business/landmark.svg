@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 380" width="480" height="380">
+    <rect width="480" height="380" rx="28" fill="#b9d3ea"/>
+  <!-- ground -->
+  <polygon points="240,170 450,275 240,380 30,275" fill="#6fd39a"/>
+  <polygon points="240,196 410,276 240,356 70,276" fill="#cfd8df"/>
+  <polygon points="240,214 370,276 240,338 110,276" fill="#9fb0bf" opacity=".35"/>
+  <!-- street trees -->
+  <g><rect x="64" y="262" width="6" height="16" fill="#8a5a2b"/><circle cx="67" cy="254" r="17" fill="#3bb273"/><circle cx="60" cy="259" r="10" fill="#2f9a63"/></g>
+  <g><rect x="408" y="288" width="6" height="16" fill="#8a5a2b"/><circle cx="411" cy="280" r="16" fill="#3bb273"/><circle cx="418" cy="284" r="9" fill="#6fd39a"/></g>
+  <!-- building: footprint half-size 110x55, height 110 -->
+  <polygon points="130,255 240,310 240,200 130,145" fill="#f2d9a6"/>
+  <polygon points="240,310 350,255 350,145 240,200" fill="#e3c68b"/>
+  <polygon points="240,90 350,145 240,200 130,145" fill="#e5534b"/>
+  <polygon points="240,90 350,145 240,200 130,145" fill="none" stroke="#aa352f" stroke-width="3" stroke-linejoin="round"/>
+  <!-- left wall: sign, awning, windows -->
+  <g transform="matrix(1 .5 0 1 130 145)">
+    <rect x="8" y="10" width="94" height="30" rx="5" fill="#26323d"/>
+    <rect x="12" y="14" width="86" height="22" rx="3" fill="#f6b93b"/>
+    <circle cx="28" cy="25" r="7" fill="#fff"/><circle cx="28" cy="25" r="3.5" fill="#e5534b"/>
+    <rect x="42" y="20" width="48" height="4" rx="2" fill="#7a4d00"/><rect x="42" y="27" width="32" height="4" rx="2" fill="#7a4d00" opacity=".7"/>
+    <path d="M0 52h110v10l-9 8-9-8-9 8-9-8-9 8-9-8-9 8-9-8-9 8-9-8-9 8-9-8z" fill="#fff"/>
+    <path d="M0 52h18v10l-9 8-9-8zM36 52h18v10l-9 8-9-8zM72 52h18v10l-9 8-9-8z" fill="#e5534b"/>
+    <rect x="12" y="76" width="38" height="30" rx="4" fill="#bfe0ff" stroke="#fff" stroke-width="3"/>
+    <rect x="60" y="76" width="38" height="30" rx="4" fill="#bfe0ff" stroke="#fff" stroke-width="3"/>
+  </g>
+  <!-- right wall: door and window -->
+  <g transform="matrix(1 -.5 0 1 240 200)">
+    <rect x="14" y="52" width="34" height="58" rx="4" fill="#8a5a2b"/><circle cx="42" cy="82" r="2.5" fill="#f6b93b"/>
+    <rect x="62" y="56" width="36" height="32" rx="4" fill="#bfe0ff" stroke="#fff" stroke-width="3"/>
+    <rect x="14" y="14" width="84" height="12" rx="3" fill="#fff3d6" opacity=".7"/>
+  </g>
+  <!-- Landmark badge -->
+  <circle cx="240" cy="52" r="58" fill="#ffe9a3" opacity=".35"/><circle cx="240" cy="52" r="42" fill="#ffe9a3" opacity=".5"/>
+  <g transform="translate(240 52)">
+    <circle r="26" fill="#f6b93b" stroke="#c88a0c" stroke-width="4"/>
+    <path d="m0 -16 4.7 9.6 10.6 1.5-7.7 7.4 1.8 10.5L0 7.9l-9.4 5.1 1.8-10.5-7.7-7.4 10.6-1.5z" fill="#fff" stroke="#c88a0c" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M-9 20 -13 36 0 30 13 36 9 20" fill="#e5534b" stroke="#aa352f" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+</svg>

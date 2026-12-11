@@ -2,6 +2,7 @@
 
 import * as THREE from "/js/vendor/three.module.js";
 import { WX, patchWeather } from "../weather/uniforms.js";
+import { CLASS_COUNT, PROPENSITY } from "./occupancy.js";
 
 export const PALETTE = {
   skyTop: 0x8eb7dc,
@@ -73,17 +74,32 @@ export function createMaterials() {
 
   const buildings = lambert();
   buildings.shadowSide = THREE.DoubleSide;
+  // uNight is 0 in daylight and 1 after dark (smooth over ±6° of sun elevation).
+  // aLit packs the building class (integer part) and its stable propensity
+  // (fraction). uOcc[class] is occupancy x darkness for that class (occupancy.js,
+  // set by chunks.js about once per game minute). A window is lit when its hash
+  // is below uOcc[class] x propensity.
+  const uNight = { value: 0 };
+  const uOcc = { value: new Array(CLASS_COUNT).fill(0) };
+  buildings.userData.uNight = uNight;
+  buildings.userData.uOcc = uOcc;
   buildings.onBeforeCompile = (shader) => {
     patchShadowNormal(shader);
     patchWeather(shader, { wet: 0.1, snow: 1 });
+    shader.uniforms.uNight = uNight;
+    shader.uniforms.uOcc = uOcc;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vWin;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWin = uv;");
+      .replace("#include <common>", "#include <common>\nvarying vec2 vWin;\nvarying float vLit;\nattribute float aLit;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWin = uv;\nvLit = aLit;");
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
 varying vec2 vWin;
+varying float vLit;
+uniform float uNight;
+uniform float uOcc[${CLASS_COUNT}];
+float nightGlow;
 float winHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float winBox(float a, float b, float x, float aa) {
   return smoothstep(a - aa, a + aa, x) * (1.0 - smoothstep(b - aa, b + aa, x));
@@ -92,6 +108,7 @@ float winBox(float a, float b, float x, float aa) {
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
+nightGlow = 0.0;
 if (vWin.y > -100.0) {
   float glass = step(vColor.r + 0.015, vColor.b);
   vec2 cell = vec2(vWin.x / mix(3.3, 2.5, glass), (vWin.y - 1.0) / mix(3.2, 3.6, glass));
@@ -107,10 +124,16 @@ if (vWin.y > -100.0) {
   vec3 glassCol = mix(vec3(0.07, 0.17, 0.32), vec3(0.2, 0.4, 0.6), h);
   glassCol = mix(glassCol, vec3(0.55, 0.62, 0.66), step(0.93, h) * 0.8);
   diffuseColor.rgb = mix(diffuseColor.rgb, glassCol, box * 0.8);
+  float litCls = floor(vLit);
+  float prop = mix(${PROPENSITY.min.toFixed(3)}, ${PROPENSITY.max.toFixed(3)}, vLit - litCls);
+  float lit = step(winHash(id + 19.0), clamp(uOcc[int(litCls)] * prop, 0.0, 1.0));
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.45, 0.52, 0.64), uNight * box * (1.0 - lit));
+  nightGlow = box * lit * uNight * (0.9 + 0.55 * glass);
 }`,
-      );
+      )
+      .replace("#include <opaque_fragment>", "outgoingLight += vec3(1.0, 0.68, 0.32) * nightGlow;\n#include <opaque_fragment>");
   };
-  buildings.customProgramCacheKey = () => "city-buildings";
+  buildings.customProgramCacheKey = () => "city-buildings-night";
 
   const water = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([

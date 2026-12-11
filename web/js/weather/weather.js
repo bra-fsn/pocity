@@ -1,5 +1,5 @@
-// Weather data layer: loads the baked GFS frames (see docs/weather.md) and
-// answers point queries. No network use beyond our own /wx/ files.
+// Weather data layer: loads the baked GFS frames (see docs/explanation/weather.md) and
+// answers point queries. No network use beyond our own /world/wx/ files.
 //
 //   const wx = createWeather();
 //   wx.sample(lon, lat, Date.now()) -> { cloud, precip, type, tempC, wind:{u,v}, vis, thunder } | null
@@ -11,6 +11,7 @@
 import {
   GRID, TYPE, decodeCloud, decodePrecip, decodeTemp, decodeThunder, decodeVis, decodeWind,
 } from "./codec.js";
+import { clock } from "../clock.js";
 
 const HOUR = 3600e3;
 const MANIFEST_POLL_MS = 5 * 60e3;
@@ -96,7 +97,7 @@ export async function decodePng(buf) {
 
 const stepMs = (s) => Date.parse(s.replace(/Z$/, ":00:00Z")); // "2026-12-09T18Z"
 
-export function createWeather({ base = "/wx" } = {}) {
+export function createWeather({ base = "/world/wx" } = {}) {
   const override = readOverride();
   const listeners = new Set();
   let manifest = null;
@@ -163,8 +164,8 @@ export function createWeather({ base = "/wx" } = {}) {
     if (loading) return;
     loading = true;
     try {
-      const now = Date.now();
-      if (!manifest || now - manifestAt > MANIFEST_POLL_MS) await loadManifest();
+      const now = clock.liveNow();
+      if (!manifest || Date.now() - manifestAt > MANIFEST_POLL_MS) await loadManifest();
       if (!manifest || !manifest.steps?.length) return;
       const [i0, i1] = pickIndices(now);
       const [f0, f1] = await Promise.all([frameFor(i0), frameFor(i1)]);
@@ -189,7 +190,7 @@ export function createWeather({ base = "/wx" } = {}) {
 
   const out = { cloud: 0, precip: 0, type: 0, tempC: 0, wind: { u: 0, v: 0 }, vis: 20000, thunder: 0 };
 
-  function sample(lon, lat, tMs = Date.now()) {
+  function sample(lon, lat, tMs = clock.liveNow()) {
     if (override) return { ...override.value, wind: { ...override.value.wind } };
     if (!pair) return null;
     const { f0, f1 } = pair;

@@ -18,11 +18,15 @@ import {
 import { createFeatures } from "./features.js";
 import { createCity } from "./city/chunks.js";
 import { createTerrain } from "./terrain.js";
-import { createGameState } from "./game/state.js";
-import { createHud } from "./game/hud.js";
+import { installLayers } from "./layers/index.js";
 import { createWeather } from "./weather/weather.js";
 import { createWeatherFx } from "./weather/fx.js";
+import { createDayNight } from "./city/daynight.js";
+import { chipIconAt, defaultUnit, formatTemp, readUnit, writeUnit } from "./weather/chip.js";
+import { clock } from "./clock.js";
 import { t } from "./i18n.js";
+import { mapPickActive, deliverMapPick } from "./game/mappick.js";
+import { DEFAULT_PITCH, clampPitch, eyeOffset, formatHash, groundStretch, parseHash } from "./city/view.js";
 
 const PLACES = [
   ["Budapest — Parliament", 19.0457, 47.5071, 15.5],
@@ -47,7 +51,8 @@ const PLACES = [
   ["Pilisvörösvár", 18.9106, 47.6139, 16.55],
 ];
 
-const POLAR = Math.acos(1 / Math.sqrt(3));
+const DEFAULT_AZIMUTH = Math.PI / 4;
+const PITCH_PER_PX = 0.006; // rad per pixel of vertical drag
 
 const canvas = document.querySelector("#view");
 const coordsEl = document.querySelector("#coords");
@@ -60,20 +65,57 @@ const compass = document.querySelector("#compass");
 const veil = document.querySelector("#veil");
 
 const START = PLACES[0];
+const adminPick = new URLSearchParams(location.search).get("admin_pick") === "1";
 const view = {
   lon: START[1],
   lat: START[2],
   zoom: START[3],
-  azimuth: Math.PI / 4,
+  azimuth: DEFAULT_AZIMUTH,
+  pitch: DEFAULT_PITCH, // camera elevation above the horizon, rad
 };
 
 const timing = { chunkAdded: 0, firstChunk: 0, firstTick: 0 }; // ms since navigation start
 let fly = null;
 let spin = null;
+let gateOrbit = 0; // rad/s while the landing gate is up
+let gateActive = false;
+let lastOrbitAt = 0;
+let interacted = false;
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+
+const skyCanvas = document.createElement("canvas");
+skyCanvas.width = 4;
+skyCanvas.height = 512;
+const skyTex = new THREE.CanvasTexture(skyCanvas);
+skyTex.colorSpace = THREE.SRGBColorSpace;
+function lerpHex(a, b, t) {
+  const ar = parseInt(a.slice(1, 3), 16);
+  const ag = parseInt(a.slice(3, 5), 16);
+  const ab = parseInt(a.slice(5, 7), 16);
+  const br = parseInt(b.slice(1, 3), 16);
+  const bg = parseInt(b.slice(3, 5), 16);
+  const bb = parseInt(b.slice(5, 7), 16);
+  const h = (n) => Math.round(n).toString(16).padStart(2, "0");
+  return `#${h(ar + (br - ar) * t)}${h(ag + (bg - ag) * t)}${h(ab + (bb - ab) * t)}`;
+}
+function paintSky(night) {
+  const g = skyCanvas.getContext("2d");
+  const grd = g.createLinearGradient(0, 0, 0, 512);
+  grd.addColorStop(0, lerpHex("#8eb7dc", "#1a2a48", night));
+  grd.addColorStop(0.42, lerpHex("#d5e4f0", "#243452", night));
+  grd.addColorStop(0.78, lerpHex("#e7efe4", "#2a3044", night));
+  grd.addColorStop(1, lerpHex("#e6dcc8", "#222838", night));
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 4, 512);
+  skyTex.needsUpdate = true;
+}
+function skyTexture() {
+  paintSky(0);
+  return skyTex;
+}
 
 const scene = new THREE.Scene();
 scene.background = skyTexture();
@@ -101,6 +143,7 @@ scene.add(voidSea);
 const terrain = createTerrain(scene);
 const features = createFeatures(scene);
 const city = createCity({ renderer, scene, camera, terrain, sun, lights: { hemi, fill } });
+const dayNight = createDayNight({ scene, camera });
 const weather = createWeather();
 const wxFx = createWeatherFx({ scene, camera, renderer, weather, city });
 let featuresReady = false;
@@ -138,23 +181,6 @@ zoomSlider.min = String(MIN_ZOOM);
 zoomSlider.max = String(MAX_ZOOM);
 zoomSlider.step = "0.01";
 
-function skyTexture() {
-  const c = document.createElement("canvas");
-  c.width = 4;
-  c.height = 512;
-  const g = c.getContext("2d");
-  const grd = g.createLinearGradient(0, 0, 0, 512);
-  grd.addColorStop(0, "#8eb7dc");
-  grd.addColorStop(0.42, "#d5e4f0");
-  grd.addColorStop(0.78, "#e7efe4");
-  grd.addColorStop(1, "#e6dcc8");
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 4, 512);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function frameState() {
   const zoom = view.zoom;
   const dataZoom = dataZoomFor(zoom);
@@ -165,11 +191,12 @@ function frameState() {
     lat: view.lat,
     zoom,
     azimuth: view.azimuth,
+    pitch: view.pitch,
     dataZoom,
     aspect,
     orthoSize,
     verticalScale: verticalScale(zoom, view.lat),
-    halfReach: Math.hypot((orthoSize / 2) * Math.sqrt(3), (orthoSize / 2) * aspect) + 2.6,
+    halfReach: Math.hypot((orthoSize / 2) * groundStretch(view.pitch), (orthoSize / 2) * aspect) + 2.6,
     cx: lonToTileX(view.lon, dataZoom),
     cy: latToTileY(view.lat, dataZoom),
     canvasHeight: canvas.clientHeight,
@@ -189,12 +216,7 @@ function focusHeight(state) {
 function updateCamera(state) {
   const ground = focusHeight(state);
   camera.position
-    .set(
-      Math.sin(POLAR) * Math.sin(view.azimuth),
-      Math.cos(POLAR),
-      Math.sin(POLAR) * Math.cos(view.azimuth),
-    )
-    .multiplyScalar(120);
+    .set(...eyeOffset(view.pitch, view.azimuth, 120));
   camera.position.y += ground;
   camera.up.set(0, 1, 0);
   camera.lookAt(0, ground, 0);
@@ -208,10 +230,21 @@ function updateCamera(state) {
   camera.updateMatrixWorld();
 }
 
+// The canvas size comes from a ResizeObserver: reading clientWidth every frame forces layout.
+let cssW = canvas.clientWidth;
+let cssH = canvas.clientHeight;
+if (typeof ResizeObserver === "function") {
+  new ResizeObserver((entries) => {
+    const box = entries[entries.length - 1].contentRect;
+    cssW = Math.round(box.width);
+    cssH = Math.round(box.height);
+  }).observe(canvas);
+}
+
 let sizeKey = "";
 function resize() {
-  const w = canvas.clientWidth;
-  const h = canvas.clientHeight;
+  const w = cssW;
+  const h = cssH;
   if (w === 0 || h === 0) return;
   // Resizing clears the canvas, so only do it when something changed.
   const key = `${w}x${h}@${window.devicePixelRatio}`;
@@ -264,6 +297,13 @@ function flyTo(lon, lat, zoom) {
 }
 
 function stepMotion(now) {
+  view.pitch = clampPitch(view.pitch, view.zoom);
+  if (gateOrbit && !fly) {
+    if (lastOrbitAt) view.azimuth += gateOrbit * Math.min(0.1, (now - lastOrbitAt) / 1000);
+    lastOrbitAt = now;
+  } else {
+    lastOrbitAt = 0;
+  }
   if (fly) {
     const t = Math.min(1, (now - fly.t0) / fly.dur);
     const e = t * t * (3 - 2 * t);
@@ -276,129 +316,297 @@ function stepMotion(now) {
     const t = Math.min(1, (now - spin.t0) / spin.dur);
     const e = t * t * (3 - 2 * t);
     view.azimuth = spin.from + (spin.to - spin.from) * e;
+    if (spin.pitchTo !== undefined) view.pitch = spin.pitchFrom + (spin.pitchTo - spin.pitchFrom) * e;
     if (t >= 1) {
       view.azimuth = spin.to;
+      if (spin.pitchTo !== undefined) view.pitch = spin.pitchTo;
       spin = null;
     }
   }
 }
 
 function fmtCoord(v, pos, neg) {
-  const hemi = v >= 0 ? pos : neg;
+  const hemi = t(v >= 0 ? pos : neg);
   const a = Math.abs(v);
   const d = Math.floor(a);
   const m = Math.floor((a - d) * 60);
   return `${d}°${String(m).padStart(2, "0")}′ ${hemi}`;
 }
 
+// DOM writes cost style recalculation even when the value is the same, so only write changes.
+function setText(el, value) {
+  if (el.textContent !== value) el.textContent = value;
+}
+
+let lastCompass = "";
 function updateHud(state) {
-  coordsEl.textContent = `${fmtCoord(view.lat, "N", "S")}   ${fmtCoord(view.lon, "E", "W")}`;
+  setText(coordsEl, `${fmtCoord(view.lat, "map.north", "map.south")}   ${fmtCoord(view.lon, "map.east", "map.west")}`);
   const meters = terrain.sample(view.lon, view.lat);
   const rounded = Math.round(meters);
-  elevEl.textContent = rounded < 0
-    ? `${Math.abs(rounded).toLocaleString()} m below sea level`
-    : `${rounded.toLocaleString()} m`;
+  setText(elevEl, rounded < 0
+    ? t("map.belowSea", { n: Math.abs(rounded) })
+    : t("map.meters", { n: rounded }));
   const ex = exaggeration(view.zoom, view.lat);
-  reliefEl.textContent = `Relief ×${ex >= 10 ? Math.round(ex) : ex.toFixed(1)}`;
-  if (document.activeElement !== zoomSlider) zoomSlider.value = String(view.zoom);
+  setText(reliefEl, t("map.relief", { n: ex >= 10 ? Math.round(ex) : ex.toFixed(1) }));
+  if (document.activeElement !== zoomSlider && zoomSlider.value !== String(view.zoom)) zoomSlider.value = String(view.zoom);
   north.set(0, 0, -1).transformDirection(camera.matrixWorldInverse);
-  compass.style.transform = `rotate(${Math.atan2(north.x, north.y)}rad)`;
-  if (featuresError) statusEl.textContent = featuresError;
-  else if (featuresRequested && !featuresReady) statusEl.textContent = "Loading rivers, lakes, and sea names…";
-  else if (city.busy) statusEl.textContent = "Building the city…";
-  else if (terrain.loading) statusEl.textContent = `Loading terrain · ${terrain.loading} tiles`;
-  else statusEl.textContent = "";
+  const rot = `rotate(${Math.atan2(north.x, north.y).toFixed(4)}rad)`;
+  if (rot !== lastCompass) {
+    lastCompass = rot;
+    compass.style.transform = rot;
+  }
+  if (featuresError) setText(statusEl, featuresError);
+  else if (featuresRequested && !featuresReady) setText(statusEl, t("map.loadingWater"));
+  else if (city.busy) setText(statusEl, t("map.buildingCity"));
+  else if (terrain.loading) setText(statusEl, t("map.loadingTerrain", { n: terrain.loading }));
+  else setText(statusEl, "");
   if (terrain.revision > 0 || city.loaded > 0) veil.classList.add("hide");
   if (!city.lodGround) requestFeatures();
   syncHud(state);
 }
 
-// ---- game + HUD ------------------------------------------------------------
-const CITY_FACTOR = { Budapest: 1, "New York": 3, Manhattan: 3, Paris: 2.5, "San Francisco": 2.5, Tokyo: 2.5, Monaco: 5 };
-let cityFactor = 1;
-const game = createGameState();
-const hud = createHud({ game });
+// ---- session (T19) + HUD ---------------------------------------------------
+let api = null;
+let rt = null;
+let store = null;
+let hud = null;
+let pickGen = 0;
+let watchedKey = "";
+let lastViewPush = 0;
 const lowFxBox = document.querySelector("#low-fx");
 if (lowFxBox) {
-  document.querySelector("#low-fx-label").textContent = t("settings.lowFx");
   lowFxBox.checked = wxFx.lowEffects;
   lowFxBox.addEventListener("change", () => wxFx.setLowEffects(lowFxBox.checked));
 }
-const FAHRENHEIT = /^en-(US|LR)$/.test(navigator.language || "");
+// Temperature unit: the viewer's stored choice, else GeoIP country, else locale region.
+let tempUnit = readUnit(localStorage) || defaultUnit("", navigator.language);
+if (!readUnit(localStorage)) {
+  import("./net/api.js")
+    .then((m) => m.api.geo())
+    .then((g) => {
+      if (g?.country && !readUnit(localStorage)) {
+        tempUnit = defaultUnit(g.country, navigator.language);
+        lastWxPill = 0;
+      }
+    })
+    .catch(() => {});
+}
 let lastWxPill = 0;
+function toggleTempUnit() {
+  tempUnit = tempUnit === "F" ? "C" : "F";
+  writeUnit(localStorage, tempUnit);
+  lastWxPill = 0;
+  updateWeatherPill();
+}
 function updateWeatherPill() {
-  const s = weather.sample(view.lon, view.lat, Date.now());
+  if (!hud) return;
+  const now = clock.now();
+  const s = weather.sample(view.lon, view.lat, clock.liveNow());
   if (!s) {
     hud.setWeather(null);
     return;
   }
   const d = weather.describe(s);
-  const deg = FAHRENHEIT ? Math.round((s.tempC * 9) / 5 + 32) : Math.round(s.tempC);
   hud.setWeather({
-    kind: d.kind,
-    text: `${deg} °${FAHRENHEIT ? "F" : "C"}`,
-    label: `${t(d.key)}${weather.override ? " (debug)" : `, ${t("wx.forecast")}`}`,
+    kind: chipIconAt(d.kind, view.lat, view.lon, now),
+    text: formatTemp(s.tempC, tempUnit),
+    label: `${t(d.key)}${weather.override ? " (debug)" : `, ${t("wx.forecast")}`}. ${t(tempUnit === "F" ? "wx.unit.toC" : "wx.unit.toF")}`,
   });
 }
 weather.onChange(() => { lastWxPill = 0; needsRender = true; });
-hud.onPlotStateChange((id, st) => {
-  city.setPlotState(id, st === "bidding" ? "bid" : st === "public" ? "free" : st);
-  needsRender = true;
-});
-city.onPlotsChanged((plots) => {
+city.onPlotsChanged(() => {
   if (!timing.chunkAdded) timing.chunkAdded = Math.round(performance.now());
-  hud.syncPlots(plots, { cityFactor });
 });
-// Escape/close on the card clears the selection outline.
 const plotCard = document.querySelector("#plot");
 let selectedId = "";
 let hudMode = "";
-let hudCity = "";
 let lastHudSlow = 0;
 
-function selectPlot(plot) {
-  selectedId = plot ? plot.id : "";
-  city.setSelected(selectedId);
-  if (plot) hud.showPlot(plot, { cityFactor });
-  else hud.hidePlot();
-  needsRender = true;
+function sameOriginParent() {
+  if (!window.parent || window.parent === window) return false;
+  try {
+    return window.parent.location.origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+function postPick(plotId, lon, lat) {
+  if (!sameOriginParent()) return;
+  window.parent.postMessage({ type: "terra.pick", plot_id: plotId, lon, lat }, window.location.origin);
+}
+
+function onParentFly(ev) {
+  if (ev.origin !== window.location.origin) return;
+  const d = ev.data;
+  if (!d || d.type !== "terra.flyTo") return;
+  if (typeof d.lon !== "number" || typeof d.lat !== "number") return;
+  flyTo(d.lon, d.lat, typeof d.zoom === "number" ? d.zoom : view.zoom);
+}
+
+function viewBbox(state) {
+  const halfX = (state.orthoSize / 2) * state.aspect;
+  const halfZ = (state.orthoSize / 2) * groundStretch(state.pitch);
+  const n = 2 ** state.dataZoom;
+  const west = tileXToLon(state.cx - halfX, state.dataZoom);
+  const east = tileXToLon(state.cx + halfX, state.dataZoom);
+  const north = latFromMercatorY(Math.min(0.999999, Math.max(0, (state.cy - halfZ) / n)));
+  const south = latFromMercatorY(Math.min(0.999999, Math.max(0, (state.cy + halfZ) / n)));
+  return [Math.min(west, east), Math.min(south, north), Math.max(west, east), Math.max(south, north)];
+}
+
+async function neighbourIds(cityJson, lon, lat) {
+  const ids = [];
+  const push = (id) => {
+    const n = Number(id);
+    if (Number.isFinite(n) && n > 0 && !ids.includes(n) && ids.length < 9) ids.push(n);
+  };
+  push(cityJson.city_id);
+  const extra = cityJson.neighbours || cityJson.neighbor_ids || cityJson.neighbors;
+  if (Array.isArray(extra)) for (const id of extra) push(id);
+  if (ids.length >= 2) return ids;
+  try {
+    const res = await fetch("/world/snap/index.json");
+    if (!res.ok) return ids;
+    const index = await res.json();
+    const cities = index.cities || [];
+    const near = [];
+    for (const c of cities) {
+      if (c.city_id === cityJson.city_id) continue;
+      const dlon = (c.lon - lon) * Math.cos((lat * Math.PI) / 180);
+      const d = Math.hypot(dlon, c.lat - lat) * 111.32;
+      if (d <= 120) near.push({ id: c.city_id, d });
+    }
+    near.sort((a, b) => a.d - b.d);
+    for (const c of near) push(c.id);
+  } catch { /* snapshot index is optional until T18 */ }
+  return ids;
+}
+
+async function watchCity(name, lon, lat) {
+  if (!api || !hud || adminPick) return;
+  const key = `${name}|${lon.toFixed(2)}|${lat.toFixed(2)}`;
+  if (key === watchedKey) return;
+  watchedKey = key;
+  if (!name || name === "Earth") {
+    hud.setCity({ city_id: null, name: "Earth" });
+    if (rt) rt.watch([]);
+    return;
+  }
+  try {
+    const found = await api.cityAt(lon, lat);
+    if (`${name}|${lon.toFixed(2)}|${lat.toFixed(2)}` !== watchedKey) return;
+    hud.setCity({ city_id: found.city_id, name: found.name || name });
+    const ids = await neighbourIds(found, lon, lat);
+    if (rt) rt.watch(ids);
+  } catch {
+    hud.setCity({ city_id: null, name });
+  }
+}
+
+async function selectPlotId(id) {
+  if (!api || !hud || adminPick) return;
+  const gen = ++pickGen;
+  try {
+    const plot = await api.plot(id);
+    if (gen !== pickGen) return;
+    const lon = plot.lon ?? plot.centroid?.[0] ?? plot.c?.[0];
+    const lat = plot.lat ?? plot.centroid?.[1] ?? plot.c?.[1];
+    if (Number.isFinite(lon) && Number.isFinite(lat)) {
+      flyTo(lon, lat, Math.max(view.zoom, 16.2));
+      const local = city.pick(lon, lat);
+      selectedId = local ? local.id : "";
+      city.setSelected(selectedId);
+    }
+    hud.showPlot(plot);
+    needsRender = true;
+  } catch (err) {
+    if (gen !== pickGen) return;
+    if (err && err.status === 404) hud.hidePlot();
+  }
+}
+
+async function resolveClick(lon, lat, local) {
+  if (local) {
+    selectedId = local.id;
+    city.setSelected(local.id);
+    needsRender = true;
+  }
+  if (!api) return;
+  const gen = ++pickGen;
+  try {
+    const plot = await api.plotAt(lon, lat);
+    if (gen !== pickGen) return;
+    if (adminPick) {
+      postPick(plot.plot_id, lon, lat);
+      return;
+    }
+    if (hud) hud.showPlot(plot);
+    if (local) city.setSelected(local.id);
+    needsRender = true;
+  } catch (err) {
+    if (gen !== pickGen) return;
+    if (err && err.status === 404) {
+      if (hud) hud.hidePlot();
+      selectedId = "";
+      city.setSelected("");
+      needsRender = true;
+    }
+  }
+}
+
+async function bootSession() {
+  try {
+    api = (await import("./net/api.js")).api;
+  } catch (err) {
+    console.warn("api unavailable", err);
+  }
+  if (adminPick) {
+    window.addEventListener("message", onParentFly);
+    for (const id of ["hud-top", "hud-tools", "hud-toasts", "plot"]) {
+      const el = document.getElementById(id);
+      if (el) el.hidden = true;
+    }
+    return;
+  }
+  try {
+    rt = (await import("./net/rt.js")).rt;
+    store = (await import("./game/store.js")).store;
+    const { createHud } = await import("./game/hud.js");
+    hud = createHud({ root: document.body });
+    hud.onWeatherClick(toggleTempUnit);
+    hud.onFlyTo((dest) => flyTo(dest.lon, dest.lat, dest.zoom ?? Math.max(view.zoom, 15)));
+    hud.onSelectPlotId((id) => { selectPlotId(id); });
+    installLayers(city, { api, rt, store, hud });
+    rt.connect();
+  } catch (err) {
+    console.warn("session services unavailable", err);
+  }
 }
 
 function syncHud(state) {
+  if (selectedId && plotCard && plotCard.hidden) {
+    selectedId = "";
+    city.setSelected("");
+    needsRender = true;
+  }
+  if (!hud || adminPick) return;
   const mode = city.active ? "city" : "globe";
   if (mode !== hudMode) {
     hudMode = mode;
     hud.setMode(mode);
-    if (mode === "globe" && !city.lodActive) hud.setCity("Earth");
-  }
-  if ((!city.lodActive || view.zoom < 6) && hudCity !== "Earth") {
-    hudCity = "Earth";
-    hud.setCity("Earth");
-  }
-  if (selectedId && plotCard.hidden) {
-    selectedId = "";
-    city.setSelected("");
-    needsRender = true;
   }
   const now = performance.now();
   if (now - lastHudSlow > 600) {
     lastHudSlow = now;
     hud.setStats(city.stats());
-    if (city.lodActive && view.zoom >= 6) {
+    if (!city.lodActive || view.zoom < 6) watchCity("Earth", view.lon, view.lat);
+    else {
       const name = city.placeName();
-      if (name) {
-        if (name !== hudCity) {
-          hudCity = name;
-          hud.setCity(name);
-        }
-        const f = CITY_FACTOR[name] ?? 1.5;
-        if (f !== cityFactor) {
-          cityFactor = f;
-          hud.setCityFactor(f);
-        }
-      }
+      if (name) watchCity(name, view.lon, view.lat);
     }
   }
+  void state;
 }
 
 const pointers = new Map();
@@ -409,7 +617,7 @@ function beginDrag(e) {
   spin = null;
   if (e.button === 2 || e.shiftKey) {
     canvas.classList.add("turning");
-    return { mode: "spin", x: e.clientX, azimuth: view.azimuth };
+    return { mode: "spin", x: e.clientX, y: e.clientY, azimuth: view.azimuth, pitch: view.pitch };
   }
   const state = frameState();
   updateCamera(state);
@@ -418,6 +626,7 @@ function beginDrag(e) {
 }
 
 canvas.addEventListener("pointerdown", (e) => {
+  interacted = true;
   if (e.button === 0 && !e.shiftKey) press = { id: e.pointerId, x: e.clientX, y: e.clientY };
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   try { canvas.setPointerCapture(e.pointerId); } catch { /* already released */ }
@@ -440,10 +649,18 @@ canvas.addEventListener("pointermove", (e) => {
     const midY = (a.y + b.y) / 2;
     if (!canvas.dataset.pinch) {
       canvas.dataset.pinch = String(dist);
+      canvas.dataset.midY = String(midY);
       return;
     }
     const prev = Number(canvas.dataset.pinch);
+    const prevMidY = Number(canvas.dataset.midY ?? midY);
     canvas.dataset.pinch = String(dist);
+    canvas.dataset.midY = String(midY);
+    // a mostly vertical two-finger drag tilts, a pinch zooms
+    if (Math.abs(midY - prevMidY) > Math.abs(dist - prev) + 1) {
+      view.pitch = clampPitch(view.pitch + (midY - prevMidY) * PITCH_PER_PX, view.zoom);
+      return;
+    }
     const before = frameState();
     updateCamera(before);
     const hitBefore = groundOffset(midX, midY);
@@ -460,6 +677,8 @@ canvas.addEventListener("pointermove", (e) => {
   if (!drag) return;
   if (drag.mode === "spin") {
     view.azimuth = drag.azimuth - (e.clientX - drag.x) * 0.007;
+    // drag up = flatter (towards the horizon), drag down = towards top-down
+    view.pitch = clampPitch(drag.pitch + (e.clientY - drag.y) * PITCH_PER_PX, view.zoom);
     return;
   }
   const state = frameState();
@@ -477,17 +696,40 @@ function endPointer(e) {
     if (dx * dx + dy * dy < 36) {
       const state = frameState();
       updateCamera(state);
-      if (city.active) {
+      if (mapPickActive()) {
+        const ground = groundOffset(at.x, at.y);
+        if (ground) {
+          const ll = lonLatAt(ground, state);
+          deliverMapPick(ll.lon, ll.lat);
+        }
+      } else if (city.active) {
         const rect = canvas.getBoundingClientRect();
         ndc.x = ((at.x - rect.left) / rect.width) * 2 - 1;
         ndc.y = -((at.y - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(ndc, camera);
-        selectPlot(city.pickRay(raycaster.ray));
+        const local = city.pickRay(raycaster.ray);
+        let lon = null;
+        let lat = null;
+        if (local) {
+          lon = local.lon;
+          lat = local.lat;
+        } else {
+          const ground = groundOffset(at.x, at.y);
+          if (ground) {
+            const ll = lonLatAt(ground, state);
+            lon = ll.lon;
+            lat = ll.lat;
+          }
+        }
+        if (lon != null) resolveClick(lon, lat, local);
       }
     }
   }
   pointers.delete(e.pointerId);
-  if (pointers.size < 2) delete canvas.dataset.pinch;
+  if (pointers.size < 2) {
+    delete canvas.dataset.pinch;
+    delete canvas.dataset.midY;
+  }
   drag = null;
   canvas.classList.remove("turning");
   if (pointers.size === 1) {
@@ -550,6 +792,21 @@ function rotateView() {
   };
 }
 
+// Back to the default isometric view: north-east azimuth, default pitch.
+function resetView() {
+  let da = (DEFAULT_AZIMUTH - view.azimuth) % (2 * Math.PI);
+  if (da > Math.PI) da -= 2 * Math.PI;
+  if (da < -Math.PI) da += 2 * Math.PI;
+  spin = {
+    from: view.azimuth,
+    to: view.azimuth + da,
+    pitchFrom: view.pitch,
+    pitchTo: clampPitch(DEFAULT_PITCH, view.zoom),
+    t0: performance.now(),
+    dur: 420,
+  };
+}
+
 const rotateBtn = document.querySelector("#rotate");
 let compassDrag = null;
 rotateBtn.addEventListener("pointerdown", (e) => {
@@ -571,10 +828,22 @@ rotateBtn.addEventListener("pointerup", () => {
   compassDrag = null;
 });
 rotateBtn.addEventListener("pointercancel", () => { compassDrag = null; });
+rotateBtn.addEventListener("dblclick", resetView);
 
 window.addEventListener("keydown", (e) => {
+  interacted = true;
+  if (gateActive) return;
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-  if (e.key === "r" || e.key === "R") rotateView();
+  if (e.shiftKey && ["PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+    e.preventDefault();
+    spin = null;
+    if (e.key === "PageUp" || e.key === "ArrowUp") view.pitch = clampPitch(view.pitch - 0.06, view.zoom);
+    else if (e.key === "PageDown" || e.key === "ArrowDown") view.pitch = clampPitch(view.pitch + 0.06, view.zoom);
+    else view.azimuth += (e.key === "ArrowLeft" ? -1 : 1) * 0.08;
+  } else if (e.key === "PageUp") view.pitch = clampPitch(view.pitch - 0.06, view.zoom);
+  else if (e.key === "PageDown") view.pitch = clampPitch(view.pitch + 0.06, view.zoom);
+  else if (e.key === "Home" || e.key === "0") resetView();
+  else if (e.key === "r" || e.key === "R") rotateView();
   else if (e.key === "[" || e.key === "q" || e.key === "Q") view.azimuth -= 0.08;
   else if (e.key === "]" || e.key === "e" || e.key === "E") view.azimuth += 0.08;
   else if (e.key === "+" || e.key === "=") view.zoom = Math.min(MAX_ZOOM, view.zoom + 0.18);
@@ -596,7 +865,12 @@ window.addEventListener("resize", resize);
 
 // Handy for the console and for the game layer: window.pocity.city etc.
 window.pocity = {
-  city, scene, camera, renderer, terrain, view, game, hud, timing, weather, wxFx,
+  THREE, city, scene, camera, renderer, terrain, view, timing, weather, wxFx,
+  resetView, viewHash: () => formatHash(view),
+  get api() { return api; },
+  get rt() { return rt; },
+  get store() { return store; },
+  get hud() { return hud; },
   // Renders in the last 2 s (idle should read ~0 after the water settles) and total.
   stats: () => ({ renders, rendersLast2s: fpsWin.filter((t) => performance.now() - t < 2000).length, ...city.stats() }),
 };
@@ -609,9 +883,26 @@ let busyUntil = 0;
 let lastActive = 0;
 let renders = 0;
 const fpsWin = [];
+const seaDay = new THREE.Color(0x0c4e86);
+const seaNight = new THREE.Color(0x0a2036);
+let paintedNight = -1;
 
+// The tab was hidden: animation frames stopped and the clock moved on. Repaint at once
+// with the current sun, lights and weather instead of waiting for the next change.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  needsRender = true;
+  lastWxPill = 0;
+});
+
+let lastGateFrame = 0;
 function tick(now) {
   requestAnimationFrame(tick);
+  // The landing gate only orbits the camera: 30 fps is plenty behind the overlay.
+  if (gateOrbit && !fly) {
+    if (now - lastGateFrame < 32) return;
+    lastGateFrame = now;
+  }
   if (!timing.firstTick) timing.firstTick = Math.round(performance.now());
   stepMotion(now);
   resize();
@@ -622,13 +913,26 @@ function tick(now) {
   updateCamera(state);
   wxFx.update(state, now);
   city.update(state);
+  if (dayNight.update(state, 1 - city.lightBlend)) needsRender = true;
+  // The globe's night is the GPU overlay; the backdrop only follows the city look.
+  const night = city.sunState.night * city.lightBlend;
+  if (Math.abs(night - paintedNight) > 0.02) {
+    paintedNight = night;
+    paintSky(night);
+    voidSea.material.color.copy(seaDay).lerp(seaNight, night);
+    needsRender = true;
+  }
+  if (store && now - lastViewPush > 250) {
+    lastViewPush = now;
+    store.set({ view: { bbox: viewBbox(state), zoom: view.zoom, center: [view.lon, view.lat] } });
+  }
   state.cityActive = city.lodGround;
   state.terrainDrop = city.terrainDrop;
   terrain.update(state);
   features.update(state, terrain);
   updateHud(state);
 
-  const sig = `${view.lon}|${view.lat}|${view.zoom}|${view.azimuth}|${state.aspect}|${state.canvasHeight}|${city.active}`;
+  const sig = `${view.lon}|${view.lat}|${view.zoom}|${view.azimuth}|${view.pitch}|${state.aspect}|${state.canvasHeight}|${city.active}`;
   if (sig !== lastSig) {
     lastSig = sig;
     needsRender = true;
@@ -647,7 +951,7 @@ function tick(now) {
   const d = city.takeDirty(now, now - lastActive < 8000);
   if (d === 2) needsRender = true;
   if (needsRender) lastActive = now;
-  else if (d === 1) needsRender = true; // water shimmer only, for a few seconds after the last change
+  else if (d === 1 || d === 3) needsRender = true; // water shimmer only, or a paced animation frame: neither extends the active period
   if (!needsRender) return;
   needsRender = false;
   renderer.render(scene, camera);
@@ -666,7 +970,92 @@ if (renderer.getContext()) {
 }
 if (!renderer.getContext()) {
   veil.classList.add("hide");
-  statusEl.textContent = "WebGL is not available in this browser.";
+  statusEl.textContent = t("map.webglMissing");
 } else {
   requestAnimationFrame(tick);
+}
+bootSession();
+startLanding();
+
+// ---------- landing: IP location, #@lon,lat,z deep link and the gate (T26) ----------
+// #@lon,lat[,zoom[,tilt,bearing]] (tilt and bearing in degrees, optional)
+function hashView() {
+  return parseHash(location.hash, START[3], MIN_ZOOM, MAX_ZOOM);
+}
+
+/** GET /geo, or null on any failure (the endpoint may not exist yet). */
+function loadGeo() {
+  return import("./net/api.js")
+    .then((m) => m.api.geo())
+    .then((g) => (g && Number.isFinite(g.lon) && Number.isFinite(g.lat) ? g : null))
+    .catch(() => null);
+}
+
+async function startLanding() {
+  if (adminPick) return;
+  const start = hashView();
+  if (start) {
+    view.lon = start.lon;
+    view.lat = start.lat;
+    view.zoom = start.zoom;
+    if (start.pitch !== null) {
+      view.pitch = start.pitch;
+      view.azimuth = start.azimuth;
+    }
+  }
+  let gateMod;
+  try {
+    gateMod = await import("./game/gate.js");
+  } catch (err) {
+    console.warn("gate unavailable", err);
+    return;
+  }
+  const url = location.href;
+  const deep = gateMod.isDeepLink(url);
+  const forced = new URLSearchParams(location.search).get("gate") === "1";
+  const stored = gateMod.readStored();
+
+  const geoP = deep && !forced ? Promise.resolve(null) : loadGeo();
+  geoP.then((g) => {
+    if (g && !interacted && !start) {
+      view.lon = g.lon;
+      view.lat = g.lat;
+      view.zoom = START[3];
+    }
+  });
+
+  if (!forced && (deep || stored === "player")) return;
+  const meP = import("./net/api.js")
+    .then((m) => m.api.me())
+    .then((me) => me || null, () => null);
+  let me = null;
+  if (!forced) {
+    me = await Promise.race([meP, new Promise((r) => setTimeout(() => r(null), gateMod.ME_WAIT_MS))]);
+  }
+  if (!gateMod.shouldShowGate({ me, stored, url })) return;
+
+  const gate = await gateMod.createGate({
+    inertEls: [canvas, document.getElementById("hud")],
+    hooks: {
+      orbit: (rate) => { gateOrbit = rate; },
+      onClose: () => { gateActive = false; },
+      openAuth: () => {
+        const auth = document.getElementById("auth-modal");
+        if (!auth) return;
+        auth.hidden = false;
+        auth.querySelector("input")?.focus();
+      },
+    },
+  });
+  gateActive = true;
+  geoP.then((g) => { if (g?.city) gate.setCity(g.city); });
+  fetch("/world/snap/index.json")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((idx) => { const c = gateMod.countsFromIndex(idx); if (c) gate.setCounts(c); })
+    .catch(() => {});
+  import("./game/store.js")
+    .then((m) => m.loadConfig())
+    .then((cfg) => { if (cfg?.business_url) gate.setBusinessUrl(cfg.business_url); })
+    .catch(() => {});
+  if (!forced) meP.then((m) => { if (m) gate.close(); });
 }

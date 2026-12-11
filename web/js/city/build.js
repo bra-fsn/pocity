@@ -6,6 +6,7 @@
 // the way out, so all the shape maths below is isotropic.
 
 import earcut from "./earcut.js";
+import { labelName } from "./label.js";
 import { boundaryRibbons, placeImportance } from "./tiers.js";
 import {
   HEIGHT_EXAGGERATION,
@@ -17,13 +18,18 @@ import {
   plotId,
   slopeDeg,
 } from "./rules.js";
+import { GROUND_GRID, groundY, gridCrossings } from "./ground.js";
+import { CLASS, classFromContext, classFromPlot, packLit } from "./occupancy.js";
 import { CATEGORIES, MATCH_RADIUS_M, MAX_BUSINESSES, classifyPlot, classifyPoi, colourOf, isCivicCat } from "./poi-categories.js";
 
-const GRID = 64; // ground cells per side
+export { GROUND_GRID, groundY, gridCrossings };
+const GRID = GROUND_GRID; // ground cells per side
 const NG = GRID + 1;
 const MASKN = 128; // landuse raster
+const WATER_RN = 512; // water raster handed to the crowd
 const OCCN = 512; // occupancy raster (buildings, roads) for tree placement
 const MAX_TREES = 5000;
+const MAX_PLINTH_M = 20; // most ground relief a building raises its roof by
 const FLOOR_M = 3.2;
 
 let K = 1; // metres per local unit for the current chunk
@@ -130,6 +136,9 @@ class Buf {
     this.pos = new Float32Array(this.cap * 3);
     this.col = new Uint8Array(this.cap * 3);
     this.uv = uvMode ? new Float32Array(this.cap * 2) : null;
+    // Per-vertex lit-window fraction (buildings only). One value per building.
+    this.lit = uvMode === 2 ? new Float32Array(this.cap) : null;
+    this.curLit = 0.45;
   }
 
   ensure(extra) {
@@ -146,6 +155,11 @@ class Buf {
       const uv = new Float32Array(cap * 2);
       uv.set(this.uv);
       this.uv = uv;
+    }
+    if (this.lit) {
+      const lit = new Float32Array(cap);
+      lit.set(this.lit);
+      this.lit = lit;
     }
     this.cap = cap;
   }
@@ -167,6 +181,7 @@ class Buf {
         this.uv[i * 2 + 1] = w;
       }
     }
+    if (this.lit) this.lit[i] = this.curLit;
   }
 
   // Triangle wound so its geometric normal faces (hx, hy, hz).
@@ -253,6 +268,7 @@ class Buf {
       color: this.col.slice(0, this.n * 3),
     };
     if (this.uv) out.uv = this.uv.slice(0, this.n * 2);
+    if (this.lit) out.lit = this.lit.slice(0, this.n);
     return out;
   }
 }
@@ -466,22 +482,7 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
   const GH = new Float32Array(NG * NG);
   for (let j = 0; j < NG; j++) for (let i = 0; i < NG; i++) GH[j * NG + i] = hAt(i / GRID, j / GRID);
 
-  function surf(x, z) {
-    let fx = x * GRID;
-    let fz = z * GRID;
-    fx = fx < 0 ? 0 : fx > GRID - 1e-6 ? GRID - 1e-6 : fx;
-    fz = fz < 0 ? 0 : fz > GRID - 1e-6 ? GRID - 1e-6 : fz;
-    const i = fx | 0;
-    const j = fz | 0;
-    const tx = fx - i;
-    const tz = fz - j;
-    const a = GH[j * NG + i];
-    const b = GH[j * NG + i + 1];
-    const c = GH[(j + 1) * NG + i];
-    const d = GH[(j + 1) * NG + i + 1];
-    if (tx + tz <= 1) return a + (b - a) * tx + (c - a) * tz;
-    return d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
-  }
+  const surf = (x, z) => groundY(GH, x, z);
   // metre-space convenience
   const surfM = (x, z) => surf(x / K, z / K);
 
@@ -509,9 +510,12 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
   }
   const waterIdx = new Uint8Array(NG * NG);
   const waterMask = new Uint8Array(MASKN * MASKN);
+  // Finer water raster for the crowd (no agent or spot over water): ~3 m cells.
+  const waterRaster = new Uint8Array(WATER_RN * WATER_RN);
   for (let w = 0; w < Math.min(waters.length, 250); w++) {
     fillRings(waterIdx, NG, GRID, waters[w].rings, w + 1, 0);
     fillRings(waterMask, MASKN, MASKN, waters[w].rings, 1, 0.5);
+    fillRings(waterRaster, WATER_RN, WATER_RN, waters[w].rings, 1, 0.5);
   }
   // Carve the ground under water and ramp the bank so the water polygon
   // always shows above it.
@@ -565,6 +569,10 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
   for (let k = 0; k < mask.length; k++) if (waterMask[k]) mask[k] = C.WATER;
 
   const occ = new Uint8Array(OCCN * OCCN); // 1 building, 2 road
+  const luName = (x, z) => {
+    const c = mask[Math.min(MASKN - 1, Math.max(0, (z * MASKN) | 0)) * MASKN + Math.min(MASKN - 1, Math.max(0, (x * MASKN) | 0))];
+    return c === C.RES ? "residential" : c === C.COM ? "commercial" : c === C.IND ? "industrial" : c === C.INST ? "institution" : "";
+  };
 
   mark("landuse");
   // ---- ground mesh ----------------------------------------------------
@@ -766,10 +774,18 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
           const pz = Z[Z.length - 1];
           const d = Math.hypot(x - px, z - pz);
           if (d < 0.05) continue;
+          // Cut at every ground grid line and diagonal (so the ribbon lies exactly on the
+          // drawn mesh, not across its creases), and at least every 10 m. Bridges keep 10 m.
           const steps = Math.ceil(d / 10);
-          for (let s = 1; s < steps; s++) {
-            X.push(px + ((x - px) * s) / steps);
-            Z.push(pz + ((z - pz) * s) / steps);
+          const ts = isBridge ? [] : gridCrossings(px / K, pz / K, x / K, z / K);
+          for (let s = 1; s < steps; s++) ts.push(s / steps);
+          ts.sort((p, q) => p - q);
+          let last = 0;
+          for (const t of ts) {
+            if (t - last < 1e-4) continue;
+            last = t;
+            X.push(px + (x - px) * t);
+            Z.push(pz + (z - pz) * t);
           }
           total += d;
         }
@@ -808,7 +824,7 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
           noteJunction(X[k], Z[k], Y[k], spec, false, col);
         }
       }
-      lines.push({ X, Z, Y, n, spec, col, bridge: isBridge, total, name: p.class });
+      lines.push({ X, Z, Y, n, spec, col, bridge: isBridge, total, name: p.class, sub: p.subclass || "", ramp: !!p.ramp });
       // occupancy for trees
       if (!isBridge) {
         const r = Math.ceil((spec.hw + 1) / ((K / OCCN) || 1));
@@ -1100,6 +1116,7 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
   // ---- buildings ------------------------------------------------------
   const buildings = new Buf(2);
   const plots = [];
+  const plotLit = []; // parallel to plots: vertex range and randoms for the window class
   const plotRingParts = [];
   let plotRingLen = 0;
   let featureCount = 0;
@@ -1195,6 +1212,8 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
     const r3 = hash2(seedA * 3 + 1, seedB * 7 + 2);
 
     // ground under the footprint
+    // Exact extremes of the drawn (piecewise linear) ground over the footprint: they sit at
+    // a footprint vertex, a mesh node inside it, or where an edge crosses a mesh line.
     let gmin = Infinity;
     let gmax = -Infinity;
     const sample = (x, z) => {
@@ -1202,16 +1221,57 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
       if (h < gmin) gmin = h;
       if (h > gmax) gmax = h;
     };
-    for (let i = 0; i < n; i++) sample(outer[i * 2], outer[i * 2 + 1]);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const x0 = outer[i * 2];
+      const z0 = outer[i * 2 + 1];
+      sample(x0, z0);
+      const x1 = outer[j * 2];
+      const z1 = outer[j * 2 + 1];
+      for (const t of gridCrossings(x0 / K, z0 / K, x1 / K, z1 / K)) sample(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t);
+    }
     sample(ccx, ccz);
+    {
+      let fx0 = Infinity;
+      let fx1 = -Infinity;
+      let fz0 = Infinity;
+      let fz1 = -Infinity;
+      for (let i = 0; i < n; i++) {
+        fx0 = Math.min(fx0, outer[i * 2]);
+        fx1 = Math.max(fx1, outer[i * 2]);
+        fz0 = Math.min(fz0, outer[i * 2 + 1]);
+        fz1 = Math.max(fz1, outer[i * 2 + 1]);
+      }
+      const cell = K / GRID;
+      const i0 = Math.max(0, Math.ceil(fx0 / cell));
+      const i1 = Math.min(GRID, Math.floor(fx1 / cell));
+      const j0 = Math.max(0, Math.ceil(fz0 / cell));
+      const j1 = Math.min(GRID, Math.floor(fz1 / cell));
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          if (pip(outer, n, i * cell, j * cell)) sample(i * cell, j * cell);
+        }
+      }
+    }
 
     let rawH = typeof props.render_height === "number" ? props.render_height : 6;
     if (!(rawH > 0)) rawH = 6;
+    // Window lighting: building class (from landuse and height here, refined by
+    // the POI pass below) and a stable propensity r1, packed into one attribute.
+    // occupancy.js turns them into lit windows by local time.
+    const lu0 = luName(ccx / K, ccz / K);
+    let cls0 = classFromContext(lu0, rawH, r2);
+    if (cls0 === CLASS.INDUSTRIAL && r2 > 0.88) cls0 = CLASS.INDUSTRIAL24;
+    buildings.curLit = packLit(cls0, r1);
+    const vStart = buildings.n;
     const rawMin = typeof props.render_min_height === "number" ? props.render_min_height : 0;
     const hFinal = Math.max(MIN_BUILDING_M, rawH * HEIGHT_EXAGGERATION);
     // Parts with a min height would float; draw them as full columns instead.
+    // Foundation: the walls reach down to 1 m under the lowest ground, and the roof is
+    // hFinal above the HIGHEST ground, so a slope never buries the uphill side.
+    // (relief is capped so a huge footprint on a cliff does not become a skyscraper.)
     const base = gmin - 1;
-    const top = gmin + hFinal;
+    const top = Math.min(gmax, gmin + MAX_PLINTH_M) + hFinal;
     if (top <= base + 0.5) return;
 
     // colours
@@ -1447,6 +1507,7 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
       plotRingLen += ringU.length;
       const lon = chunkLon(cx, cxu);
       const lat = chunkLat(cy, czu);
+      plotLit.push({ v0: vStart, v1: buildings.n, r1, r2, lu: lu0 });
       plots.push({
         id: plotId(lon, lat),
         off,
@@ -1515,7 +1576,7 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
       }
     }
     for (const f of layerOf("poi")) {
-      const nm = f.props["name:latin"] || f.props.name_en || f.props.name;
+      const nm = labelName(f.props);
       if (f.type !== 1 || !nm) continue;
       const g = f.geom[0];
       for (let i = 0; i < g.length; i += 2) {
@@ -1613,7 +1674,7 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
       }
       if (m.near) poiStats.near++;
       else poiStats.matched++;
-      const nm = f.props["name:latin"] || f.props.name_en || f.props.name || "";
+      const nm = labelName(f.props);
       (found[m.pi] || (found[m.pi] = [])).push({
         cat, cls: String(f.props.class), sub: String(f.props.subclass || ""), name: String(nm),
         rank: typeof f.props.rank === "number" ? f.props.rank : 50,
@@ -1639,6 +1700,12 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
       const res = classifyPlot(list, { landuse: luOf(p), heightM: p.height_m / HEIGHT_EXAGGERATION, areaM2: p.area_m2 });
       p.kind = res.kind;
       p.category = res.category;
+      // refine the window class now the plot's businesses are known
+      const pl = plotLit[pi];
+      if (pl && buildings.lit) {
+        const cls = classFromPlot(p, pl.lu, p.height_m / HEIGHT_EXAGGERATION, pl.r2);
+        buildings.lit.fill(packLit(cls, pl.r1), pl.v0, pl.v1);
+      }
       if (list.length) {
         const prim = list.find((b) => b.cat === res.category) || list[0];
         p.rank = prim.rank;
@@ -1695,7 +1762,7 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
         for (const e of edges.slice(0, 1)) {
           const gy = surfM(e.mx, e.mz);
           const y0 = gy + 2.3;
-          if (y0 + 1 > p.base_m + p.height_m) continue;
+          if (y0 + 1 > p.top_m) continue;
           const nseg = e.L < 4 ? 1 : Math.min(5, Math.round(e.L / 2.2));
           const D = 0.9;
           for (let s = 0; s < nseg; s++) {
@@ -1728,7 +1795,7 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
   {
     const best = new Map();
     for (const f of layerOf("transportation_name")) {
-      const nm = f.props["name:latin"] || f.props.name_en || f.props.name;
+      const nm = labelName(f.props);
       if (!nm || f.type !== 2) continue;
       if (f.props.class === "rail" || f.props.class === "transit") continue;
       for (const line of f.geom) {
@@ -1814,7 +1881,7 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
   }
   const PLACE_RANK = { continent: 0, country: 0, state: 1, city: 1, town: 2, village: 3, suburb: 3, quarter: 4, neighbourhood: 4, island: 3, hamlet: 4, borough: 4, isolated_dwelling: 4 };
   for (const f of layerOf("place")) {
-    const nm = f.props["name:latin"] || f.props.name_en || f.props.name;
+    const nm = labelName(f.props);
     if (!nm || f.type !== 1) continue;
     const r = PLACE_RANK[f.props.class];
     const imp = placeImportance(f.props);
@@ -1826,16 +1893,23 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
     labels.push({ text: nm, kind: "place", cls: f.props.class, cap: f.props.capital === 2 ? 2 : f.props.capital ? 1 : 0, imp, x, y: surf(x, z) + 6, z, rank: r });
   }
   for (const f of layerOf("water_name")) {
-    const nm = f.props["name:latin"] || f.props.name_en || f.props.name;
+    const nm = labelName(f.props);
     if (!nm || f.type !== 1 || !WATER_LABEL_CLASSES.has(f.props.class)) continue;
     const g = f.geom[0];
     if (g[0] < 0 || g[0] >= 1 || g[1] < 0 || g[1] >= 1) continue;
     labels.push({ text: nm, kind: "place", cls: "water", cap: 0, imp: 2.5, x: g[0], y: (waters[0]?.L ?? 0) + 3, z: g[1], rank: 3 });
   }
+  const stationPts = [];
+  for (const f of layerOf("poi")) {
+    const p = f.props;
+    if (f.type !== 1 || p.class !== "railway" || (p.subclass !== "station" && p.subclass !== "halt")) continue;
+    const g = f.geom[0];
+    if (g && g[0] >= 0 && g[0] < 1 && g[1] >= 0 && g[1] < 1) stationPts.push(g[0], g[1]);
+  }
   {
     const pois = [];
     for (const f of layerOf("poi")) {
-      const nm = f.props["name:latin"] || f.props.name_en || f.props.name;
+      const nm = labelName(f.props);
       if (!nm || f.type !== 1 || typeof f.props.rank !== "number") continue;
       const g = f.geom[0];
       if (g[0] < 0 || g[0] >= 1 || g[1] < 0 || g[1] >= 1) continue;
@@ -1932,8 +2006,19 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
       o += part.length;
     }
   }
+  const roadLines = lines.map((ln) => {
+    const pts = new Float32Array(ln.n * 3);
+    for (let i = 0; i < ln.n; i++) {
+      pts[i * 3] = ln.X[i] / K;
+      pts[i * 3 + 1] = ln.Y[i];
+      pts[i * 3 + 2] = ln.Z[i] / K;
+    }
+    // sub/bridge/hw/ramp: the crowd decides who may use a line (see layers/logic.js roadRule).
+    return { cls: ln.name || "", sub: ln.sub || "", bridge: !!ln.bridge, ramp: !!ln.ramp, hw: ln.spec.hw, pts };
+  });
   let bytes = plotRings.byteLength;
   for (const l of Object.values(layers)) for (const arr of Object.values(l)) bytes += arr.byteLength;
+  for (const r of roadLines) bytes += r.pts.byteLength;
   const treeArr = Float32Array.from(trees);
   bytes += treeArr.byteLength;
   for (const a of Object.values(boundary)) bytes += a.byteLength;
@@ -1945,6 +2030,10 @@ export function buildChunk(cx, cy, tile, heights, opts = {}) {
     plotRings,
     labels,
     ribbons: { boundary },
+    roads: roadLines,
+    wr: waterRaster, // WATER_RN^2 water cells, row-major, 1 = water (crowd: nobody over water)
+    stations: stationPts, // x,z tile units of railway=station/halt POIs (crowd: trains stop there)
+    gh: GH, // (GROUND_GRID+1)^2 ground node heights in metres, row-major: see groundY()
     stats: {
       ms: Math.round((performance.now() - t0) * 10) / 10,
       parts: marks,

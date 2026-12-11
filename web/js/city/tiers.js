@@ -15,6 +15,7 @@
 // borders never vanish when zoomed out.
 
 import earcut from "./earcut.js";
+import { labelName } from "./label.js";
 import { EQUATOR_M } from "./rules.js";
 
 export const TIERS = [
@@ -634,7 +635,7 @@ export function buildTier(tier, x, y, tile, heights, opts = {}) {
   for (const f of layerOf("place")) {
     const p = f.props;
     if (f.type !== 1 || !classes.has(p.class)) continue;
-    const nm = p["name:latin"] || p.name_en || p.name;
+    const nm = labelName(p);
     if (!nm) continue;
     const g = f.geom[0];
     const px = g[0];

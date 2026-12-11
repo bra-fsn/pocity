@@ -1,6 +1,6 @@
 // POI -> game category mapping, shared by the mesh worker, the HUD and (later)
 // the server. Dependency free. Input is the OpenMapTiles `poi` layer
-// (class, subclass). Business categories follow docs/game-design.md
+// (class, subclass). Business categories follow docs/explanation/game-design.md
 // ("Businesses at launch"); civic kinds are public buildings / employers.
 
 // Business categories: colour (sRGB hex, bright toy palette), price multiplier

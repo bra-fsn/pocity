@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title data-i18n="business.meta.title">Terrastead for Business: claim your place on the map</title>
+  <meta name="description" content="Terrastead is a city-building game on the real world. Claim your real business as a verified Landmark and be part of your neighbours&#x27; day." />
+  <link rel="canonical" href="https://terrastead.world/business/" />
+  <link rel="alternate" hreflang="en" href="https://terrastead.world/business/?lang=en" />
+  <link rel="alternate" hreflang="hu" href="https://terrastead.world/business/?lang=hu" />
+  <link rel="alternate" hreflang="de" href="https://terrastead.world/business/?lang=de" />
+  <link rel="alternate" hreflang="es" href="https://terrastead.world/business/?lang=es" />
+  <link rel="alternate" hreflang="fr" href="https://terrastead.world/business/?lang=fr" />
+  <link rel="alternate" hreflang="pt" href="https://terrastead.world/business/?lang=pt" />
+  <link rel="alternate" hreflang="ja" href="https://terrastead.world/business/?lang=ja" />
+  <link rel="alternate" hreflang="x-default" href="https://terrastead.world/business/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Terrastead" />
+  <meta property="og:title" content="Terrastead for Business: claim your place on the map" />
+  <meta property="og:description" content="Terrastead is a city-building game on the real world. Claim your real business as a verified Landmark and be part of your neighbours&#x27; day." />
+  <meta property="og:url" content="https://terrastead.world/business/" />
+  <meta property="og:image" content="https://terrastead.world/business/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Terrastead for Business: claim your place on the map" />
+  <meta name="twitter:description" content="Terrastead is a city-building game on the real world. Claim your real business as a verified Landmark and be part of your neighbours&#x27; day." />
+  <meta name="twitter:image" content="https://terrastead.world/business/og.png" />
+  <meta name="theme-color" content="#3a8dde" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <script type="module" src="/js/fonts.js"></script>
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+JP:wght@500;700&display=swap" /></noscript>
+  <link rel="stylesheet" href="/css/app.css" />
+  <link rel="stylesheet" href="/business/business.css" />
+</head>
+<body class="biz">
+  <header class="bar">
+    <a class="brand" href="/" aria-label="Terrastead">Terrastead</a>
+    <div class="bar-right">
+      <a class="bar-link" href="/" data-i18n="business.nav.game">Explore the world</a>
+      <label><span class="sr-only" data-i18n="gate.language">Language</span><select id="lang"></select></label>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-text">
+        <p class="kicker" data-i18n="business.hero.kicker">Terrastead for Business</p>
+        <h1 data-i18n="business.hero.title">Your place, alive on the map of your city</h1>
+        <p class="lead" data-i18n="business.hero.lead">Terrastead is a city-building game played on the real world. Every street and every building is real, and so is your shop. Your business is probably already in the game. Claim it and make it a Landmark.</p>
+        <div class="cta" id="cta">
+          <button type="button" class="btn btn-green big" id="claim" data-i18n="business.cta.claim">Claim your place</button>
+          <a href="#signin" class="link" id="signin-link" data-i18n="business.cta.signin">Sign in</a>
+        </div>
+        <div class="signed" id="signed" hidden>
+          <p id="signed-msg"></p>
+          <a class="btn btn-blue big" href="/" data-i18n="business.cta.try">Try the game</a>
+        </div>
+        <form class="signin panel-card" id="signin" hidden novalidate>
+          <h2 data-i18n="business.signin.title">Claim your place</h2>
+          <p data-i18n="business.signin.lead">Enter your email and we send you a sign-in link. It is the same account as in the game.</p>
+          <label class="stack"><span data-i18n="business.signin.email">Email</span>
+            <input id="email" type="email" autocomplete="email" required />
+          </label>
+          <p class="err" id="signin-err" role="alert" hidden></p>
+          <p class="ok" id="signin-ok" role="status" hidden data-i18n="business.signin.sent">Check your inbox. The link brings you back to this page, signed in.</p>
+          <div class="row">
+            <button type="submit" class="btn btn-green" id="send" data-i18n="business.signin.send">Send me a link</button>
+            <button type="button" class="btn-ghost" id="signin-close" data-i18n="business.signin.close">Close</button>
+          </div>
+        </form>
+      </div>
+      <img class="hero-art" src="/business/landmark.svg" width="480" height="360" alt="A shop in the game with a glowing Landmark badge above its sign" data-i18n-attr="alt:business.hero.alt" />
+    </section>
+
+    <section class="block" aria-labelledby="what-h">
+      <h2 id="what-h" data-i18n="business.what.title">What is a Landmark?</h2>
+      <p data-i18n="business.what.intro">A Landmark is a real place verified by its real owner. It shows:</p>
+      <ul class="ticks">
+        <li data-i18n="business.what.i1">Your real name and logo, on a sign built in the game's style.</li>
+        <li data-i18n="business.what.i2">Your opening hours, category and website.</li>
+        <li data-i18n="business.what.i3">A Landmark badge, so players know the place is real and verified.</li>
+        <li data-i18n="business.what.i4">Optionally, a real-world offer for players who visit in the game.</li>
+      </ul>
+      <p class="note" data-i18n="business.what.protect">Landmarks are protected. No player can buy, rename or take over your place in the game. It stays exactly how you set it up.</p>
+    </section>
+
+    <section class="block" aria-labelledby="why-h">
+      <h2 id="why-h" data-i18n="business.why.title">Why it's good for you</h2>
+      <ul class="cards">
+        <li class="card"><h3 data-i18n="business.why.1.t">Locals see you</h3><p data-i18n="business.why.1.d">Players start in their own city and spend their time around their own streets. These are your neighbours and potential customers, not anonymous traffic from the other side of the world.</p></li>
+        <li class="card"><h3 data-i18n="business.why.2.t">You are part of their day</h3><p data-i18n="business.why.2.d">Avatars follow daily routines: breakfast at a café, a gym after work, groceries on the way home. When a player's avatar visits you every morning, your name sticks.</p></li>
+        <li class="card"><h3 data-i18n="business.why.3.t">Turn game visits into real visits</h3><p data-i18n="business.why.3.d">Offer a small perk, such as 10% off your first coffee. Players who visited you in the game get a code they can redeem at your counter.</p></li>
+        <li class="card"><h3 data-i18n="business.why.4.t">Clear, honest numbers</h3><p data-i18n="business.why.4.d">See each week how many players saw your sign, how many avatars visited and how many codes were redeemed. Everything is aggregated and anonymous.</p></li>
+        <li class="card"><h3 data-i18n="business.why.5.t">Your listing stays correct</h3><p data-i18n="business.why.5.d">You control your name, hours and category, instead of whatever is in the map data. Early Landmarks also get a Founding Landmark badge that is kept forever.</p></li>
+      </ul>
+    </section>
+
+    <section class="block" aria-labelledby="how-h">
+      <h2 id="how-h" data-i18n="business.how.title">How it works</h2>
+      <ol class="steps">
+        <li class="step"><span class="num" aria-hidden="true">1</span><div><h3 data-i18n="business.how.1.t">Find your place</h3><p data-i18n="business.how.1.d">Look for your business on the map.</p></div></li>
+        <li class="step"><span class="num" aria-hidden="true">2</span><div><h3 data-i18n="business.how.2.t">Verify</h3><p data-i18n="business.how.2.d">Show that you own or manage it: an email at your website's domain, a phone call to the listed number, a postcard with a code, or a business-registry document.</p></div></li>
+        <li class="step"><span class="num" aria-hidden="true">3</span><div><h3 data-i18n="business.how.3.t">Set it up</h3><p data-i18n="business.how.3.d">Choose your sign template, colours and logo, then enter your hours and offer. Each change is checked before it goes live, usually within a day.</p></div></li>
+        <li class="step"><span class="num" aria-hidden="true">4</span><div><h3 data-i18n="business.how.4.t">You're live</h3><p data-i18n="business.how.4.d">Players see your Landmark, avatars start visiting, and your weekly stats arrive by email.</p></div></li>
+      </ol>
+    </section>
+
+    <section class="block" aria-labelledby="cost-h">
+      <h2 id="cost-h" data-i18n="business.cost.title">What it costs</h2>
+      <div class="tiers">
+      <article class="tier t-free">
+        <h3><span data-i18n="business.cost.verified">Verified</span> <span class="tag" data-i18n="business.cost.planned">Planned</span></h3>
+        <p class="price" data-i18n="business.cost.free">Free</p>
+        <ul>
+          <li data-i18n="business.cost.v1">Landmark badge, protected from takeover</li>
+          <li data-i18n="business.cost.v2">Correct name, hours, category and website</li>
+          <li data-i18n="business.cost.v3">Basic weekly stats</li>
+        </ul>
+      </article>
+      <article class="tier t-plus">
+        <h3><span data-i18n="business.cost.plus">Plus</span> <span class="tag" data-i18n="business.cost.planned">Planned</span></h3>
+        <p class="price" data-i18n="business.cost.plusPrice">€9 / month</p>
+        <ul>
+          <li data-i18n="business.cost.p1">Everything in Verified</li>
+          <li data-i18n="business.cost.p2">Logo sign in the game's style, from a template</li>
+          <li data-i18n="business.cost.p3">One active real-world offer with redeemable codes</li>
+          <li data-i18n="business.cost.p4">Full weekly stats</li>
+          <li data-i18n="business.cost.p5">Seasonal decorations for your place</li>
+        </ul>
+      </article>
+      <article class="tier t-pro">
+        <h3><span data-i18n="business.cost.pro">Pro</span> <span class="tag" data-i18n="business.cost.planned">Planned</span></h3>
+        <p class="price" data-i18n="business.cost.proPrice">€29 / month</p>
+        <ul>
+          <li data-i18n="business.cost.r1">Everything in Plus</li>
+          <li data-i18n="business.cost.r2">Up to 5 active offers</li>
+          <li data-i18n="business.cost.r3">Featured in your city's Local favourites</li>
+          <li data-i18n="business.cost.r4">Local events shown on the map, such as a happy hour</li>
+          <li data-i18n="business.cost.r5">Several locations under one account, and stats export</li>
+        </ul>
+      </article>
+      </div>
+      <p class="note" data-i18n="business.cost.note">Plans are not available yet. Prices are planned introductory prices, per location, excluding VAT.</p>
+    </section>
+
+    <section class="block" aria-labelledby="promise-h">
+      <h2 id="promise-h" data-i18n="business.promise.title">Our promises</h2>
+      <ul class="cards">
+        <li class="card"><h3 data-i18n="business.promise.1.t">No pay-to-win, no ads on the game</h3><p data-i18n="business.promise.1.d">Landmarks look like part of the world, not banners.</p></li>
+        <li class="card"><h3 data-i18n="business.promise.2.t">Player privacy</h3><p data-i18n="business.promise.2.d">You never receive personal data about players, only aggregated counts. Players redeem a code at your counter. Nothing is tracked outside the game.</p></li>
+        <li class="card"><h3 data-i18n="business.promise.3.t">Your brand stays safe</h3><p data-i18n="business.promise.3.d">No one can change your sign, rename your place or leave content on it. The game has no free-text graffiti or uploads, by design.</p></li>
+        <li class="card"><h3 data-i18n="business.promise.4.t">Cancel anytime</h3><p data-i18n="business.promise.4.d">If you leave, your place stays verified and correct for free. Only the paid extras switch off.</p></li>
+      </ul>
+    </section>
+
+    <section class="block" aria-labelledby="faq-h">
+      <h2 id="faq-h" data-i18n="business.faq.title">Questions</h2>
+      <div class="faq">
+      <details><summary data-i18n="business.faq.1.q">My place isn't on the map.</summary><p data-i18n="business.faq.1.a">The map comes from OpenStreetMap. Add your business there, or tell us and we will add it. It usually appears in the game within days.</p></details>
+      <details><summary data-i18n="business.faq.2.q">A player already runs a business in my building.</summary><p data-i18n="business.faq.2.a">When you claim it, the game buys the player out at full market value plus a bonus, and the place becomes your Landmark. The player is notified and keeps the coins.</p></details>
+      <details><summary data-i18n="business.faq.3.q">Can I advertise other things, prices or political messages?</summary><p data-i18n="business.faq.3.a">No. Signs and offers follow simple rules: your real business, real offers, and nothing misleading or offensive. This keeps the game pleasant for everyone, including your customers.</p></details>
+      <details><summary data-i18n="business.faq.4.q">Can players review my business?</summary><p data-i18n="business.faq.4.a">Not your real business. Players react to places in the game with preset emojis only, so there are no written reviews to moderate or fight.</p></details>
+      <details><summary data-i18n="business.faq.5.q">Do I need to play the game?</summary><p data-i18n="business.faq.5.a">No. You manage everything from the business dashboard, which opens soon.</p></details>
+      </div>
+    </section>
+
+    <section class="closing">
+      <p class="motto" data-i18n="business.footer.tag">Play the world.</p>
+      <div class="cta">
+        <button type="button" class="btn btn-green big" id="claim2" data-i18n="business.cta.claim">Claim your place</button>
+        <a class="btn btn-blue big" href="/" data-i18n="business.nav.game">Explore the world</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <a href="/" data-i18n="business.nav.game">Explore the world</a>
+    <span data-i18n="business.footer.osm">Map data © OpenStreetMap contributors</span>
+  </footer>
+
+  <script type="module" src="/business/business.js"></script>
+</body>
+</html>

@@ -7,55 +7,101 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" />
   <link rel="stylesheet" href="/css/app.css" />
+  <link rel="stylesheet" href="/css/panels.css" />
   <style>
     body { background: linear-gradient(160deg, #9fd3a0, #7bb7d9 60%, #c9e2b3); }
     #view { background: repeating-linear-gradient(45deg, rgba(255,255,255,.08) 0 40px, rgba(0,0,0,.03) 40px 80px); }
-    #demo-bar { position: fixed; top: 190px; left: 12px; z-index: 3; display: grid; gap: 6px; }
-    #demo-bar button { padding: 6px 10px; border-radius: 10px; border: 0; cursor: pointer; font: inherit; font-size: 12px; }
+    #demo-bar { position: fixed; top: 84px; right: 12px; z-index: 4; display: grid; gap: 6px; max-width: 220px; }
+    #demo-bar button { padding: 6px 10px; border-radius: 10px; border: 0; cursor: pointer; font: inherit; font-size: 12px; text-align: left; }
   </style>
 </head>
 <body data-mode="city">
   <canvas id="view"></canvas>
   <div id="demo-markup"></div>
   <div id="demo-bar">
-    <button id="d-mode">Toggle globe/city</button>
-    <button id="d-plot">New plot</button>
-    <button id="d-steep">Steep plot</button>
-    <button id="d-rival">Rival plot</button>
-    <button id="d-load">Fake loading</button>
+    <button id="d-spec" type="button">Spectator</button>
+    <button id="d-npc" type="button">NPC plot</button>
+    <button id="d-mine" type="button">My plot</button>
+    <button id="d-list" type="button">Listed plot</button>
+    <button id="d-bid" type="button">Auction</button>
+    <button id="d-broke" type="button">Bankrupt</button>
+    <button id="d-civic" type="button">Public building</button>
+    <button id="d-outbid" type="button">Outbid toast</button>
+    <button id="d-wage" type="button">Wage tick</button>
+    <button id="d-away" type="button">Away summary</button>
+    <button id="d-player" type="button">Skip to player</button>
+    <button id="d-rent" type="button">Second account, renter</button>
   </div>
   <script type="module">
-    import { createGameState } from "/js/game/state.js";
     import { createHud } from "/js/game/hud.js";
+    import { installMock, completeMockLogin, mockWorld } from "/js/net/mock.js";
+    import { api } from "/js/net/api.js";
+    import { store } from "/js/game/store.js";
 
-    // Reuse the real HUD markup from index.html (everything inside #hud).
     const html = await (await fetch("/index.html")).text();
     const doc = new DOMParser().parseFromString(html, "text/html");
     document.getElementById("demo-markup").append(doc.getElementById("hud"));
 
-    const game = createGameState();
-    const hud = createHud({ game });
-    hud.setCity("Budapest");
-    hud.setMode(new URLSearchParams(location.search).get("mode") || "city");
-    hud.onTool((t) => hud.toast(`Tool: ${t}`, "info"));
-    hud.onPlotStateChange((id, st) => console.log("plot state", id, st));
+    installMock();
+    store.set({
+      view: { bbox: [18.98, 47.45, 19.12, 47.55], zoom: 14, center: [19.040236, 47.497912] },
+    });
+    const hud = createHud();
+    hud.setMode("city");
+    hud.setCity({ city_id: 1244004, name: "Budapest", tz: "Europe/Budapest" });
+    hud.onFlyTo((target) => hud.toast("hud.flewTo", "info", { name: target.name || `${target.lat.toFixed(3)}, ${target.lon.toFixed(3)}` }));
     document.getElementById("coords").textContent = "47.50°N 19.04°E";
     document.getElementById("elev").textContent = "Elev 112 m";
     document.getElementById("relief").textContent = "Relief ×1";
     const sel = document.getElementById("place");
-    sel.innerHTML = "<option>Budapest</option><option>Grand Canyon</option>";
-    const zoom = document.getElementById("zoom"); zoom.min = 0; zoom.max = 10; zoom.step = 0.01; zoom.value = 6;
+    sel.innerHTML = "<option>Budapest</option><option>Vienna</option>";
+    const zoom = document.getElementById("zoom");
+    zoom.min = 0; zoom.max = 18; zoom.step = 0.01; zoom.value = 14;
     document.getElementById("status").textContent = "";
+    window.hud = hud;
+    window.api = api;
+    window.store = store;
+    window.mockWorld = mockWorld;
 
-    let n = 0;
-    const mk = (o) => ({ id: `w${++n}`, area_m2: 412, height_m: 9, slope_deg: 2.1, buildable: true, kind: "house", name: "Gyöngyvirág utca", housenumber: "14", ...o });
-    window.hud = hud; window.game = game; window.mk = mk;
-    hud.showPlot(mk());
-    document.getElementById("d-plot").onclick = () => hud.showPlot(mk({ name: undefined, housenumber: undefined, kind: "land" }));
-    document.getElementById("d-steep").onclick = () => hud.showPlot(mk({ slope_deg: 24, buildable: false }));
-    document.getElementById("d-rival").onclick = async () => { let p, v; do { p = mk(); v = await game.getPlot(p); } while (v.status !== "rival"); hud.showPlot(p); };
-    document.getElementById("d-mode").onclick = () => hud.setMode(document.body.dataset.mode === "city" ? "globe" : "city");
-    document.getElementById("d-load").onclick = () => { hud.setStats({ chunks: 4, loading: 3 }); setTimeout(() => hud.setStats({ chunks: 7, loading: 0 }), 3000); };
+    const show = async (id) => hud.showPlot(await api.plot(id));
+    document.getElementById("d-spec").onclick = async () => {
+      try { await api.logout(); } catch { /* already signed out */ }
+      await store.refreshMe().catch(() => store.set({ me: null, spectator: true }));
+      hud.hidePlot();
+    };
+    document.getElementById("d-npc").onclick = () => show("w100");
+    document.getElementById("d-mine").onclick = async () => {
+      const id = store.get().me?.holdings?.[0]?.plot_id || "w100";
+      await show(id);
+    };
+    document.getElementById("d-list").onclick = () => show("w103");
+    document.getElementById("d-bid").onclick = () => show("w104");
+    document.getElementById("d-broke").onclick = () => show("w105");
+    document.getElementById("d-civic").onclick = () => show("w106");
+    document.getElementById("d-outbid").onclick = () => mockWorld.outbid();
+    document.getElementById("d-wage").onclick = () => mockWorld.payWage(2500);
+    document.getElementById("d-away").onclick = async () => { mockWorld.setAway(); await store.refreshMe(); };
+    document.getElementById("d-player").onclick = () => become("mayor@example.com", { type: "homeless" });
+    document.getElementById("d-rent").onclick = () => become("renter@example.com", { type: "rent", rental_id: "rent-0", plot_id: "w-rent-0" });
+
+    async function become(email, home) {
+      mockWorld.reset();
+      installMock();
+      await api.magicLink(email, "en");
+      completeMockLogin();
+      const me = await api.onboarding({
+        name_parts: { adj: "sunny", noun: "bear" },
+        profession: "barista",
+        hobbies: ["reading"],
+        lon: 19.04,
+        lat: 47.5,
+        home,
+      });
+      store.set({ me, spectator: false });
+      if (home.type === "homeless") await api.buy("w100", 40000, false);
+      await store.refreshMe();
+      await show(home.type === "rent" ? home.plot_id : "w100");
+    }
   </script>
 </body>
 </html>

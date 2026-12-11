@@ -1,0 +1,9 @@
+# Reviewed exceptions for tools/i18n-check.mjs
+# One exact snippet per line (whitespace collapsed). # starts a comment.
+#
+# SI square-metre sign. It is the same in every launch locale.
+m²
+#
+# Product name and data-source credits: proper nouns, the same in every locale.
+Terrastead
+© OpenStreetMap contributors · AWS Terrain Tiles · Natural Earth · Vector tiles: OpenFreeMap / OpenMapTiles · Weather: NOAA GFS

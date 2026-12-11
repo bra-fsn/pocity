@@ -7,6 +7,7 @@ import {
   lonToTileX,
 } from "./coords.js";
 import { writeVertexColor } from "./palette.js";
+import { getTerrainTile } from "./city/source.js";
 
 const SEG = 72;
 const STRIDE = SEG + 1;
@@ -50,10 +51,8 @@ function buildGeometry(elev, z, tx, ty) {
 }
 
 async function fetchElev(z, x, y) {
-  const res = await fetch(`/tiles/${z}/${x}/${y}.png`);
-  if (!res.ok) throw new Error(`tile ${z}/${x}/${y} → ${res.status}`);
-  const blob = await res.blob();
-  const bitmap = await createImageBitmap(blob);
+  const bytes = await getTerrainTile(z, x, y);
+  const bitmap = await createImageBitmap(new Blob([bytes]));
   const canvas = document.createElement("canvas");
   canvas.width = bitmap.width;
   canvas.height = bitmap.height;
@@ -82,6 +81,8 @@ export function createTerrain(scene) {
   baseMat.polygonOffsetFactor = 1;
   baseMat.polygonOffsetUnits = 1;
 
+  const waterDay = new THREE.Color(0x1b7598);
+  const waterNight = new THREE.Color(0x0f3248);
   const waterMat = new THREE.MeshPhongMaterial({
     color: 0x1b7598,
     specular: 0xb7e2ef,
@@ -287,6 +288,12 @@ export function createTerrain(scene) {
       return inflight.size + queue.length;
     },
     sample,
+    // 0 = day, 1 = full night. Darkens the globe's sea sheet.
+    setNight(amount) {
+      const t = Math.min(1, Math.max(0, amount || 0));
+      waterMat.color.copy(waterDay).lerp(waterNight, t);
+      waterMat.opacity = 0.4 - 0.12 * t;
+    },
     update(view) {
       const { keys, want, dataZoom, cx, cy } = neededKeys(view);
       sample.zoom = dataZoom;

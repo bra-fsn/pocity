@@ -8,8 +8,11 @@
 // Everything eases toward its target, so changing place or hour never pops.
 
 import * as THREE from "/js/vendor/three.module.js";
+import { clock } from "../clock.js";
 import { GRID, PRECIP_REF, PRECIP_MAX, TYPE } from "./codec.js";
 import { NOISE_PERIOD_M, WX, noiseTexture } from "./uniforms.js";
+import { NIGHT_GLSL, NIGHT_UNIFORMS } from "../city/daynight.js";
+import { DEFAULT_PITCH, cameraHeight } from "../city/view.js";
 
 const EQUATOR_M = 40075016.686;
 const ANIM_MS = 33; // particles, lightning, sway: <= 30 fps
@@ -140,6 +143,7 @@ void main() {
 }`;
 
 const OVERLAY_FRAG = `
+${NIGHT_GLSL}
 uniform mat4 uInv;
 uniform float uGroundY;
 uniform float uLon0;
@@ -172,7 +176,7 @@ void main() {
   float n2 = texture2D(uNoise, g * 70.0 + 0.37).r;
   float n3 = texture2D(uNoise, g * 260.0 + 0.71).r;
   float c = cloud + (n1 - 0.5) * 0.7 + (n2 - 0.5) * 0.45 + (n3 - 0.5) * 0.18;
-  float ca = smoothstep(0.42, 0.74, c);
+  float ca = smoothstep(0.50, 0.85, c);
   float body = smoothstep(0.55, 1.0, c + (n2 - 0.5) * 0.4);
   vec3 cloudCol = mix(vec3(0.66, 0.73, 0.84), vec3(1.0), body);
   float pr = precip * (0.55 + 0.9 * n2);
@@ -182,7 +186,9 @@ void main() {
   vec3 snow = mix(vec3(0.92, 0.95, 1.0), vec3(0.68, 0.74, 1.0), heavy);
   vec3 pcol = mix(rain, snow, smoothstep(1.0, -0.5, temp));
   vec3 col = mix(cloudCol, pcol, pa);
-  float alpha = max(ca * 0.62, pa * 0.78) * uAlpha;
+  col *= nightMul(lon, lat); // clouds are not bright white at night
+  // Thin cloud and light rain stay see-through so the land shows under them.
+  float alpha = max(ca * 0.42, pa * 0.55) * uAlpha;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col, alpha);
 }`;
@@ -193,6 +199,7 @@ function makeOverlay() {
   blank.needsUpdate = true;
   const m = new THREE.ShaderMaterial({
     uniforms: {
+      ...NIGHT_UNIFORMS,
       uInv: { value: new THREE.Matrix4() },
       uGroundY: { value: 0 },
       uLon0: { value: 0 },
@@ -283,7 +290,7 @@ export function createWeatherFx({ scene, camera, renderer, weather, city }) {
   const FOG_SNOW = new THREE.Color(0xc9d1d9);
 
   function sampleTarget(frame) {
-    const s = weather.sample(frame.lon, frame.lat, Date.now());
+    const s = weather.sample(frame.lon, frame.lat, clock.liveNow());
     if (!s) {
       target = { cloud: 0, precip: 0, type: 0, tempC: 15, wind: { u: 0, v: 0 }, vis: 20000, thunder: 0 };
       return;
@@ -417,13 +424,13 @@ export function createWeatherFx({ scene, camera, renderer, weather, city }) {
     const oa = gf ? 1 - sstep(Z, 11.8, 13.0) : 0;
     overlay.visible = oa > 0.003;
     if (overlay.visible) {
-      const mix = gf.t1 > gf.t0 ? Math.min(1, Math.max(0, (Date.now() - gf.t0) / (gf.t1 - gf.t0))) : 0;
+      const mix = gf.t1 > gf.t0 ? Math.min(1, Math.max(0, (clock.liveNow() - gf.t0) / (gf.t1 - gf.t0))) : 0;
       ou.uMix.value = mix;
       ou.uAlpha.value = oa;
       ou.uLon0.value = frame.lon;
       ou.uN.value = 2 ** frame.dataZoom;
       ou.uCy.value = frame.cy;
-      ou.uGroundY.value = camera.position.y - 120 / Math.sqrt(3);
+      ou.uGroundY.value = camera.position.y - cameraHeight(frame.pitch ?? DEFAULT_PITCH);
       ou.uInv.value.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
     }
 
@@ -433,7 +440,7 @@ export function createWeatherFx({ scene, camera, renderer, weather, city }) {
     animating = particles || flash > 0 || swaying;
     const sig = [
       S.wet, S.cover, S.cloud, S.rain, S.snow, S.vis, S.precip, flash, overcast,
-      ou.uMix.value, ou.uAlpha.value, frame.lon, frame.lat, frame.zoom, frame.azimuth, texId,
+      ou.uMix.value, ou.uAlpha.value, frame.lon, frame.lat, frame.zoom, frame.azimuth, frame.pitch, texId,
     ].map((v) => (typeof v === "number" ? Math.round(v * 400) : v)).join("|");
     if (sig !== lastSig) {
       lastSig = sig;

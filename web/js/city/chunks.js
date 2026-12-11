@@ -3,7 +3,7 @@
 //   const city = createCity({ renderer, scene, camera, terrain, sun })
 //   city.update(frame)  // per frame, after the camera is placed
 //
-// See docs/city-engine.md for the contract.
+// See docs/explanation/city-engine.md for the contract.
 
 import * as THREE from "/js/vendor/three.module.js";
 import { latToTileY, lonToTileX } from "../coords.js";
@@ -13,6 +13,14 @@ import { PALETTE, PLOT_STATE, createMaterials, createTreeGeometries } from "./st
 import { TIERS, placeImportance } from "./tiers.js";
 import { decodeTile } from "./mvt.js";
 import { BADGE_CAP, createBadgeLayer } from "./badges.js";
+import { getVectorTile } from "./source.js";
+import { labelName } from "./label.js";
+import { getLang, onLangChange } from "../i18n.js";
+import { occupancyAll } from "./occupancy.js";
+import { clock } from "../clock.js";
+import { DEFAULT_PITCH, cameraHeight, groundStretch } from "./view.js";
+import { groundY } from "./ground.js";
+import { lightLook, solarPosition, sunVector } from "./sun.js";
 
 // Level of detail. Tiles of five vector-tile zooms (6, 8, 10, 12, 14) are
 // streamed into one shared pool. Each tier owns a view-zoom range [lo, hi]
@@ -60,6 +68,21 @@ function pipF(ring, n, x, z) {
 export function createCity({ renderer, scene, camera, terrain, sun, lights = {} }) {
   const mats = createMaterials();
   const treeGeos = createTreeGeometries();
+  const waterDeepDay = mats.water.uniforms.uDeep.value.clone();
+  const waterShallowDay = mats.water.uniforms.uShallow.value.clone();
+  const waterDeepNight = new THREE.Color(0x0e2e4a);
+  const waterShallowNight = new THREE.Color(0x24506e);
+  const LAMP_CLS = new Set(["motorway", "trunk", "primary", "secondary"]);
+  const lampMat = new THREE.PointsMaterial({
+    color: 0xffe1a8,
+    size: 3.2,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
   const root = new THREE.Group();
   root.visible = false;
   root.name = "city";
@@ -80,7 +103,10 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
   }
 
   const chunks = new Map(); // "z/x/y" -> tile record (every tier)
-  const inflight = new Map(); // key -> { rec, t0 }
+  const inflight = new Map(); // key -> { rec, t0, gen }
+  // Bumped on every language change. Build messages and results carry it, so a
+  // result built with the old language never replaces or races a fresh build.
+  let gen = 0;
   const failures = new Map(); // key -> { n, until }
   const plotIndex = new Map(); // id -> plot
   const plotStates = new Map();
@@ -93,6 +119,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
   let groundOn = false; // the ground tiers have taken over from the globe terrain
   let dropM = 0;
   let dirty = true;
+  let pacedDirty = false;
   let lastWater = 0;
   let waterVisible = false;
   let frameNo = 0;
@@ -121,7 +148,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
   function onWorker(rec, msg) {
     if (msg.type === "error") {
       const job = inflight.get(msg.key);
-      if (job) {
+      if (job && job.gen === msg.gen) {
         job.rec.load--;
         inflight.delete(msg.key);
         const f = failures.get(msg.key) || { n: 0, until: 0 };
@@ -133,7 +160,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
       return;
     }
     const job = inflight.get(msg.key);
-    if (!job) return; // cancelled while building
+    if (!job || job.gen !== msg.gen) return; // cancelled, or built before a language change
     job.rec.load--;
     inflight.delete(msg.key);
     failures.delete(msg.key);
@@ -199,6 +226,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
       hasWater: false, triangles: 0, stats: msg.stats,
       bytes: msg.stats.bytes || 0,
       lastUsed: performance.now(),
+      gen: msg.gen,
       t0: performance.now(), fade: 0, fg: 0, fb: 0,
       ox: 0, oz: 0, s: 1, yo: 0,
       under: old || null, // replaced chunk stays until this one has faded in
@@ -210,6 +238,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
       geo.setAttribute("position", new THREE.BufferAttribute(L.position, 3));
       geo.setAttribute("color", new THREE.BufferAttribute(L.color, 3, true));
       if (L.uv) geo.setAttribute("uv", new THREE.BufferAttribute(L.uv, 2));
+      if (L.lit) geo.setAttribute("aLit", new THREE.BufferAttribute(L.lit, 1));
       const mesh = new THREE.Mesh(geo, material);
       mesh.frustumCulled = false;
       mesh.castShadow = !!opts.shadow;
@@ -275,6 +304,15 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
         delete plot.off;
         return plot;
       });
+      rec.roads = msg.roads || [];
+      rec.gh = msg.gh || null; // ground node heights (metres), see ground.js
+      rec.wr = msg.wr || null; // water raster for the crowd (WATER_RN^2 cells, 1 = water)
+      rec.stations = msg.stations || [];
+      const lamps = lampPoints(rec.roads, K);
+      if (lamps) {
+        rec.lamps = lamps;
+        group.add(lamps);
+      }
     } else {
       addLayer("ground", msg.layers.ground, mats.tierGround, {});
       addLayer("water", msg.layers.water, mats.tierWater, { order: 1 });
@@ -302,8 +340,10 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
       plotIndex.set(p.id, p);
       if (plotStates.has(p.id) || p.id === selectedId) rec.overlayDirty = true;
     }
+    if (old && old.z === CHUNK_Z) notifyOff(old);
     if (!old) rec.under = null;
     dirty = true;
+    if (z === CHUNK_Z) notifyOn(rec);
     if (rec.plots.length || z === CHUNK_Z) for (const cb of listeners) cb(rec.plots, msg.key);
   }
 
@@ -317,6 +357,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     root.remove(rec.group);
     for (const m of rec.meshes) m.geometry.dispose();
     for (const t of rec.trees) t.dispose();
+    if (rec.lamps) rec.lamps.geometry.dispose();
     disposeOverlay(rec);
     if (rec.under) {
       disposeMeshes(rec.under);
@@ -325,6 +366,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
   }
 
   function disposeChunk(rec) {
+    notifyOff(rec);
     forgetPlots(rec);
     disposeMeshes(rec);
     if (chunks.get(rec.key) === rec) chunks.delete(rec.key);
@@ -417,7 +459,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
 
   const labelCache = new Map();
   const sprites = [];
-  const FONT = '"Fredoka", "Nunito", "Segoe UI", system-ui, sans-serif';
+  const FONT = '"Fredoka", "Nunito", "Segoe UI", system-ui, "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif';
   const DISTRICT = new Set(["suburb", "borough", "quarter", "neighbourhood", "hamlet", "isolated_dwelling"]);
 
   // Name-plate hierarchy: capitals > cities > towns > villages, all big, bold
@@ -640,19 +682,14 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     if (placeTiles.has(key)) return;
     placeTiles.set(key, null);
     try {
-      const res = await fetch(`/vt/${PLACE_Z}/${x}/${y}.pbf`);
-      if (res.status === 404 || res.status === 204) { placeTiles.set(key, []); return; }
-      if (!res.ok) throw new Error(String(res.status));
-      let buf = new Uint8Array(await res.arrayBuffer());
-      if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b && typeof DecompressionStream === "function") {
-        buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
-      }
+      const buf = await getVectorTile(PLACE_Z, x, y);
+      if (!buf) { placeTiles.set(key, []); return; }
       const layer = decodeTile(buf, new Set(["place"])).place;
       const n = 2 ** PLACE_Z;
       const out = [];
       for (const f of layer ? layer.features : []) {
         if (f.type !== 1 || !PLACE_RADIUS_KM[f.props.class]) continue;
-        const nm = f.props["name:latin"] || f.props.name_en || f.props.name;
+        const nm = labelName(f.props, getLang());
         const g = f.geom[0];
         if (!nm || !g || g[0] < 0 || g[0] >= 1 || g[1] < 0 || g[1] >= 1) continue;
         const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + g[1])) / n))) * 180) / Math.PI;
@@ -685,10 +722,15 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     const kx = 111.32 * Math.cos(latR);
     let best = null;
     let bestS = Infinity;
+    let pending = false;
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
         const list = placeTiles.get(`${(((tx + dx) % n) + n) % n}/${ty + dy}`);
-        if (!list) continue;
+        // null while the tile is in flight; an empty list has loaded
+        if (!list) {
+          pending = true;
+          continue;
+        }
         for (const p of list) {
           let dlon = p.lon - frame.lon;
           dlon -= 360 * Math.round(dlon / 360);
@@ -701,7 +743,10 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
         }
       }
     }
-    if (best) cityName = best.name;
+    // Drop the previous city once this view's tiles are in. An extract tile
+    // can be empty of places, and keeping the last name would label Monaco
+    // as Budapest after a fly.
+    if (!pending) cityName = best ? best.name : "";
   }
 
   // ------------------------------------------------------------ badges
@@ -722,7 +767,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
       }
       return;
     }
-    const sig = `${frame.cx}|${frame.cy}|${frame.orthoSize}|${frame.azimuth}|${vs9}|${frame.canvasHeight}|${frame.aspect}|${op}|${chunks.size}`;
+    const sig = `${frame.cx}|${frame.cy}|${frame.orthoSize}|${frame.azimuth}|${frame.pitch}|${vs9}|${frame.canvasHeight}|${frame.aspect}|${op}|${chunks.size}`;
     const still = sig === badgePrevSig;
     badgePrevSig = sig;
     // while the camera moves redo it every other frame, once it stops redo it at once
@@ -750,7 +795,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
       const { p, rec, v } = c;
       const wx = v.ox + p.cx * v.s;
       const wz = v.oz + p.cz * v.s;
-      const wy = (p.base_m + p.height_m + 3 - rec.yo) * vs9;
+      const wy = (Math.max(p.base_m + p.height_m, p.top_m) + 3 - rec.yo) * vs9;
       badgeV.set(wx, wy, wz).project(camera);
       const sx = (badgeV.x * 0.5 + 0.5) * W;
       const sy = (-badgeV.y * 0.5 + 0.5) * H;
@@ -787,7 +832,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     const n = 2 ** frame.dataZoom;
     const h = frame.orthoSize / 2;
     const hw = h * frame.aspect;
-    const hd = h * Math.sqrt(3);
+    const hd = h * groundStretch(frame.pitch ?? DEFAULT_PITCH);
     const sa = Math.sin(frame.azimuth);
     const ca = Math.cos(frame.azimuth);
     const reach = Math.hypot(hw, hd) + s;
@@ -826,14 +871,14 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     // cancel work nobody needs any more
     for (const [key, job] of inflight) {
       if (want.has(key)) continue;
-      job.rec.worker.postMessage({ type: "cancel", key });
+      job.rec.worker.postMessage({ type: "cancel", key, gen: job.gen });
       job.rec.load--;
       inflight.delete(key);
     }
     queue = wanted.filter((w) => {
       if (inflight.has(w.key)) return false;
       const have = chunks.get(w.key);
-      if (have && (w.z !== CHUNK_Z || have.detail || !needDetail)) return false;
+      if (have && have.gen === gen && (w.z !== CHUNK_Z || have.detail || !needDetail)) return false;
       const f = failures.get(w.key);
       return !(f && f.until > now);
     });
@@ -844,10 +889,29 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
       let rec = workers[0];
       for (const w of workers) if (w.load < rec.load) rec = w;
       rec.load++;
-      inflight.set(job.key, { rec, t0: now });
-      rec.worker.postMessage({ type: "build", key: job.key, z: job.z, x: job.x, y: job.y, detail: needDetail });
+      inflight.set(job.key, { rec, t0: now, gen });
+      rec.worker.postMessage({ type: "build", key: job.key, z: job.z, x: job.x, y: job.y, detail: needDetail, lang: getLang(), gen });
     }
   }
+
+  // Labels are baked into the tile meshes by the workers, so a language change
+  // rebuilds every tile. The built tiles stay on screen (rec.gen is stale) and
+  // schedule() queues a rebuild for each one that is wanted; addChunk() keeps
+  // the old mesh underneath until the replacement has faded in, so the city
+  // never blanks. Results from the old generation are dropped.
+  onLangChange(() => {
+    gen++;
+    for (const [key, job] of inflight) {
+      job.rec.worker.postMessage({ type: "cancel", key, gen: job.gen });
+      job.rec.load--;
+    }
+    inflight.clear();
+    arrived.length = 0;
+    failures.clear();
+    placeTiles.clear();
+    placeSig = "";
+    dirty = true;
+  });
 
   // One LRU over all tiers: per-tier resident caps plus a byte budget. Tiles
   // wanted this frame are never evicted.
@@ -873,11 +937,12 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
 
   // Globe values come from main.js at construction; city values blend in over
   // zoom, so nothing flips at a threshold.
-  const CITY_LIGHTS = {
-    hemi: { intensity: 1.35, color: 0xbfdcff, ground: 0xf0e2cc },
-    sun: { intensity: 2.5, color: 0xffe6bd },
-    fill: { intensity: 0.5, color: 0xa9c4ff },
-  };
+  let sunState = lightLook(40);
+  let sunDirty = false;
+  let sunKey = "";
+  let occStamp = "";
+  let lightBlend = 0; // 0 = globe look (GPU day/night overlay), 1 = city lights
+  let layerTime = performance.now();
   const globeLights = {};
   for (const k of ["hemi", "sun", "fill"]) {
     const l = lights[k] || (k === "sun" ? sun : null);
@@ -891,18 +956,31 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
   const COOL = new THREE.Color(0xb9c4cf);
   const FOG_MAX = 0.4; // weather fog never hazes more than this at the far edge
   const FLASH = new THREE.Color(0xdfe8ff);
+  function cityTargets() {
+    const look = sunState;
+    return {
+      hemi: { intensity: look.hemiIntensity, color: look.hemiSky, ground: look.hemiGround },
+      sun: { intensity: look.sunIntensity, color: look.sunColor },
+      fill: { intensity: look.fillIntensity, color: look.fillColor },
+    };
+  }
   function applyLights(f) {
+    const targets = cityTargets();
+    const night = sunState.night;
     const w = wxLook ? f : 0;
     for (const k of Object.keys(globeLights)) {
       const { l, i, c, g } = globeLights[k];
-      const C = CITY_LIGHTS[k];
-      l.intensity = lerp(i, C.intensity, f);
-      l.color.copy(c).lerp(tmpC.setHex(C.color), f);
-      if (g && C.ground) l.groundColor.copy(g).lerp(tmpC.setHex(C.ground), f);
+      const C = targets[k];
+      // City zoom uses the time-of-day targets. The globe (f near 0) keeps
+      // its own colours in daylight and eases into the same night look.
+      const blend = f; // the globe's own night is the GPU overlay (daynight.js)
+      l.intensity = lerp(i, C.intensity, blend);
+      l.color.copy(c).lerp(tmpC.setHex(C.color), blend);
+      if (g && C.ground != null) l.groundColor.copy(g).lerp(tmpC.setHex(C.ground), blend);
       if (w > 0) {
         l.intensity = l.intensity * lerp(1, wxLook.k[k] ?? 1, w) + wxLook.flash * w * (k === "hemi" ? 2.2 : k === "sun" ? 1.6 : 0.4);
         l.color.lerp(COOL, wxLook.tint * w).lerp(FLASH, Math.min(1, wxLook.flash) * 0.6 * w);
-        if (g && C.ground) l.groundColor.lerp(COOL, wxLook.tint * w * 0.6);
+        if (g && C.ground != null) l.groundColor.lerp(COOL, wxLook.tint * w * 0.6);
       }
     }
   }
@@ -938,12 +1016,21 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
 
   function update(frame) {
     const tU = performance.now();
+    const dt = Math.min(0.1, (tU - layerTime) / 1000);
+    layerTime = tU;
+    applySun(frame);
     const Z = frame.zoom;
     active = Z >= (active ? LEAVE_ZOOM : ENTER_ZOOM);
     const should = Z >= LOD_MIN_ZOOM;
     if (should && !lodOn) startLod();
     else if (!should && lodOn) stopLod();
-    if (!lodOn) return;
+    if (!lodOn) {
+      if (sun) sun.position.copy(SUN_DIR).multiplyScalar(60);
+      lightBlend = 0;
+      applyLights(0);
+      updateLayers(frame, dt);
+      return;
+    }
     frameNo++;
     const now = performance.now();
 
@@ -969,7 +1056,7 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
 
     if (arrived.length) {
       // Centre-most first; drop results for tiles that left the view meanwhile.
-      const keep = arrived.filter((m) => needNow.has(m.key));
+      const keep = arrived.filter((m) => m.gen === gen && needNow.has(m.key));
       arrived.length = 0;
       arrived.push(...keep);
       arrived.sort((a, b) => (a.z || 14) - (b.z || 14) || a.x - b.x);
@@ -1047,6 +1134,8 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
           for (const m of rec.meshes) if (m.name === "markings" || m.name === "sidewalks") m.visible = sw;
           for (const t of rec.trees) t.visible = sw;
           if (rec.hasWater) waterVisible = true;
+          syncLayerInfo(rec);
+          if (rec.lamps) rec.lamps.visible = Z >= 15 && sunState.night > 0.04;
           if (rec.overlayDirty) rebuildOverlay(rec);
           if (rec.overlay) {
             rec.overlay[0].material.opacity = 0.36 * rec.fb;
@@ -1070,7 +1159,8 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     const gw = sstep(Z, 9.0, 9.6);
     const mpt = (EQUATOR_M * Math.cos((frame.lat * Math.PI) / 180)) / 2 ** frame.dataZoom; // metres per dataZoom tile
     dropM = gw > 0 ? gw * (TERRAIN_DROP_M + 0.5 * (mpt / 72)) : 0;
-    applyLights(sstep(Z, 12.6, 14.0));
+    lightBlend = sstep(Z, 12.6, 14.0);
+    applyLights(lightBlend);
 
     // camera depth slab, tight so depth precision survives tiny local units
     const h = frame.orthoSize / 2;
@@ -1084,14 +1174,18 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     }
     const fogF = sstep(Z, 12.0, 14.0);
     fog.near = 120 + 0.15 * h + (1 - fogF) * 12 * h;
-    fog.far = 120 + 4 * h + (1 - fogF) * 120 * h;
+    // a flatter view sees ground much farther behind the focus: pull the haze in so the
+    // streamed area (nearest chunks first) ends in fog, not in a hard edge
+    const pitch = frame.pitch ?? DEFAULT_PITCH;
+    const farD = 4 * h - 2.5 * h * Math.max(0, 1 / Math.tan(pitch) - 1 / Math.tan(DEFAULT_PITCH));
+    fog.far = 120 + farD + (1 - fogF) * 120 * h;
     fog.color.setHex(PALETTE.haze);
     if (wxLook) {
       // Capped: the near half of the view stays crisp and the farthest
       // things in view are at most ~40% hazed; the colour is only tinted.
       const a = wxLook.fogAmt * fogF;
       const near = lerp(fog.near, 120 + 1.0 * h, a);
-      const farEdge = 120 + 4 * h; // deepest visible ground
+      const farEdge = 120 + farD; // deepest visible ground
       const far = near + (farEdge - near) / FOG_MAX; // factor at farEdge = FOG_MAX
       fog.far = lerp(fog.far, far, a);
       fog.near = near;
@@ -1104,10 +1198,10 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
       sun.shadow.intensity = shF * (wxLook ? wxLook.shadowK : 1);
       const on = shF > 0.02;
       if (sun.castShadow !== on) sun.castShadow = on;
-      const ground = camera.position.y - 120 / Math.sqrt(3);
+      const ground = camera.position.y - cameraHeight(pitch);
       sun.target.position.set(0, ground, 0);
       sun.position.copy(SUN_DIR).multiplyScalar(60).add(sun.target.position);
-      const R = Math.hypot(h * frame.aspect, h * Math.sqrt(3)) * 1.04 + 0.2;
+      const R = Math.hypot(h * frame.aspect, h * groundStretch(pitch)) * 1.04 + 0.2;
       const cam = sun.shadow.camera;
       if (Math.abs(cam.right - R) > 1e-4) {
         cam.left = -R;
@@ -1142,8 +1236,273 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     updatePlaceName(frame);
     if (frameNo % 3 === 0 || dirty) updateLabels(frame, vs9);
     updateBadges(frame, vs9);
+    updateLayers(frame, dt);
     timing.labelMax = Math.max(timing.labelMax, performance.now() - tL);
     timing.updMax = Math.max(timing.updMax, performance.now() - tU);
+  }
+
+  // ------------------------------------------------------------ day and night
+
+  function applySun(frame) {
+    const when = clock.now();
+    const sol = solarPosition(when, frame.lon, frame.lat);
+    sunState = lightLook(sol.elevationDeg);
+    const v = sunVector(sol.azimuthDeg, sol.elevationDeg);
+    SUN_DIR.set(v.x, Math.max(0.08, v.y), v.z).normalize();
+    // Coarse on purpose: the sun moves up to 0.25 deg/min, so this repaints an idle
+    // page every ~20-30 s instead of every few seconds.
+    const key = `${sunState.night.toFixed(2)}|${(Math.round(sol.azimuthDeg * 2) / 2).toFixed(1)}|${sol.elevationDeg.toFixed(1)}`;
+    if (key !== sunKey) {
+      sunKey = key;
+      sunDirty = true;
+    }
+    if (mats.buildings.userData.uNight) mats.buildings.userData.uNight.value = sunState.night;
+    // Window occupancy x darkness per building class. Local time moves one
+    // minute per game minute, so refresh at most once a minute (and when the
+    // view moves a degree, as local time follows longitude).
+    const occKey = `${Math.floor(when / 60000)}|${Math.round(frame.lon)}|${Math.round(frame.lat)}|${sol.elevationDeg.toFixed(1)}`;
+    if (occKey !== occStamp) {
+      occStamp = occKey;
+      sunDirty = true; // the new window lights need a repaint even if the sun key held
+      occupancyAll(when, frame.lon, frame.lat, sol.elevationDeg, mats.buildings.userData.uOcc.value);
+    }
+    mats.water.uniforms.uDeep.value.copy(waterDeepDay).lerp(waterDeepNight, sunState.night);
+    mats.water.uniforms.uShallow.value.copy(waterShallowDay).lerp(waterShallowNight, sunState.night);
+    lampMat.opacity = sunState.night;
+    if (terrain && terrain.setNight) terrain.setNight(sunState.night * lightBlend);
+  }
+
+  function lampPoints(roads, K) {
+    const step = 52;
+    const pts = [];
+    for (const road of roads) {
+      if (!LAMP_CLS.has(road.cls)) continue;
+      const p = road.pts;
+      if (!p || p.length < 6) continue;
+      const n = p.length / 3;
+      let carry = step * 0.5;
+      for (let i = 1; i < n; i++) {
+        const x0 = p[(i - 1) * 3];
+        const y0 = p[(i - 1) * 3 + 1];
+        const z0 = p[(i - 1) * 3 + 2];
+        const x1 = p[i * 3];
+        const y1 = p[i * 3 + 1];
+        const z1 = p[i * 3 + 2];
+        const seg = Math.hypot((x1 - x0) * K, (z1 - z0) * K);
+        if (seg < 0.05) continue;
+        let dist = carry;
+        while (dist <= seg) {
+          const t = dist / seg;
+          pts.push(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 8, z0 + (z1 - z0) * t);
+          dist += step;
+        }
+        carry = dist - seg;
+      }
+    }
+    if (pts.length < 3) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pts), 3));
+    const mesh = new THREE.Points(geo, lampMat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 6;
+    mesh.visible = false;
+    mesh.name = "lamps";
+    return mesh;
+  }
+
+  // ------------------------------------------------------------ layer hook
+  //
+  // Layers draw inside a chunk's THREE.Group, so they inherit its transform
+  // and stay stuck to the ground through pan and zoom.
+  //
+  // Chunk-local space (group children, road pts, toWorld, footprintWorld):
+  //   x  east,  0 at the tile's west edge,  1 at the east edge
+  //   z  south, 0 at the tile's north edge, 1 at the south edge
+  //   y  metres above sea level
+  // The group's Y scale is verticalScale/9000. Its XZ scale is `info.scale`
+  // (2^(dataZoom-14)). Scene position of a local point is
+  //   (origin.x + x * scale,  y * verticalScale/9000,  origin.y + z * scale)
+  // with an extra vertical sink on coarse tiers. origin/scale are updated
+  // in place every frame; local coordinates are not.
+  // heightWorld is metres, the same unit as local y.
+  //
+  // onChunk(key, info, group) when a z14 chunk becomes resident.
+  // offChunk(key) when that chunk is evicted or replaced. Remove meshes
+  // you added to the group. info.roads is
+  //   [{ cls, pts: Float32Array /* chunk-local x,y,z triplets */ }]
+  // the centrelines the road ribbons were built from.
+  //
+  // Dummy layer, from the console (pocity.THREE is three.js):
+  //   const THREE = pocity.THREE;
+  //   pocity.city.addLayer({
+  //     id: "debug",
+  //     meshes: new Map(),
+  //     onChunk(key, info, group) {
+  //       console.log("onChunk", key, info.roads.length);
+  //       const m = new THREE.Mesh(
+  //         new THREE.BoxGeometry(0.02, 40, 0.02),
+  //         new THREE.MeshBasicMaterial({ color: 0xff00aa }),
+  //       );
+  //       const p = info.toWorld(pocity.view.lon, pocity.view.lat, info.heightAt(pocity.view.lon, pocity.view.lat));
+  //       m.position.copy(p);
+  //       m.position.y += 20;
+  //       group.add(m);
+  //       this.meshes.set(key, m);
+  //     },
+  //     offChunk(key) {
+  //       console.log("offChunk", key);
+  //       const m = this.meshes.get(key);
+  //       if (m) { m.parent && m.parent.remove(m); this.meshes.delete(key); }
+  //     },
+  //     update(frame) { /* frame.sunDir, frame.isNight, frame.zoom */ },
+  //   });
+
+  const layers = [];
+
+  function localOf(lon, lat, tileX, tileY) {
+    const n = 2 ** CHUNK_Z;
+    let tx = lonToTileX(lon, CHUNK_Z);
+    tx -= n * Math.round((tx - (tileX + 0.5)) / n);
+    const tz = latToTileY(lat, CHUNK_Z);
+    return { x: tx - tileX, z: tz - tileY };
+  }
+
+  function makeInfo(rec) {
+    const info = {
+      z: CHUNK_Z,
+      x: rec.x,
+      y: rec.y,
+      origin: { x: rec.ox, y: rec.oz },
+      scale: rec.s,
+      roads: rec.roads || [],
+      toWorld(lon, lat, h = 0) {
+        const p = localOf(lon, lat, rec.x, rec.y);
+        return new THREE.Vector3(p.x, h, p.z);
+      },
+      // Metres of the ground exactly as this chunk draws it (buildings and roads sit on the
+      // same surface); falls back to the coarse globe terrain until the grid exists.
+      heightAt(lon, lat) {
+        if (rec.gh) {
+          const p = localOf(lon, lat, rec.x, rec.y);
+          return groundY(rec.gh, p.x, p.z);
+        }
+        return terrain && terrain.sample ? terrain.sample(lon, lat) : 0;
+      },
+      ground: { grid: () => rec.gh, y: (x, z) => (rec.gh ? groundY(rec.gh, x, z) : 0) },
+      // Water raster for the crowd: at(x, z) is true over a water polygon (tile units).
+      water: {
+        n: rec.wr ? Math.round(Math.sqrt(rec.wr.length)) : 0,
+        at(x, z) {
+          const w = rec.wr;
+          if (!w || !(x >= 0 && x < 1 && z >= 0 && z < 1)) return false;
+          const n = Math.round(Math.sqrt(w.length));
+          return w[((z * n) | 0) * n + ((x * n) | 0)] === 1;
+        },
+      },
+      stations: rec.stations || [], // x,z tile units of railway stations and halts
+    };
+    rec.layerInfo = info;
+    return info;
+  }
+
+  function syncLayerInfo(rec) {
+    if (!rec.layerInfo) return;
+    rec.layerInfo.origin.x = rec.ox;
+    rec.layerInfo.origin.y = rec.oz;
+    rec.layerInfo.scale = rec.s;
+  }
+
+  function notifyOn(rec) {
+    if (rec.z !== CHUNK_Z || rec.layerOn) return;
+    rec.layerOn = true;
+    const info = rec.layerInfo || makeInfo(rec);
+    for (const layer of layers) {
+      try {
+        if (layer.onChunk) layer.onChunk(rec.key, info, rec.group);
+      } catch (err) {
+        console.warn("layer onChunk", layer && layer.id, err);
+      }
+    }
+  }
+
+  function notifyOff(rec) {
+    if (!rec || rec.z !== CHUNK_Z || !rec.layerOn) return;
+    rec.layerOn = false;
+    for (const layer of layers) {
+      try {
+        if (layer.offChunk) layer.offChunk(rec.key);
+      } catch (err) {
+        console.warn("layer offChunk", layer && layer.id, err);
+      }
+    }
+  }
+
+  function updateLayers(frame, dt) {
+    if (!layers.length) return;
+    const when = clock.now();
+    const frameInfo = {
+      zoom: frame.zoom,
+      lon: frame.lon,
+      lat: frame.lat,
+      azimuth: frame.azimuth,
+      time: when,
+      dt,
+      sunDir: SUN_DIR,
+      isNight: sunState.isNight,
+    };
+    for (const layer of layers) {
+      try {
+        if (layer.update) layer.update(frameInfo);
+      } catch (err) {
+        console.warn("layer update", layer && layer.id, err);
+      }
+    }
+  }
+
+  function addLayer(layer) {
+    layers.push(layer);
+    for (const rec of chunks.values()) {
+      if (rec.z !== CHUNK_Z || !rec.layerOn) continue;
+      try {
+        if (layer.onChunk) layer.onChunk(rec.key, rec.layerInfo || makeInfo(rec), rec.group);
+      } catch (err) {
+        console.warn("layer onChunk", layer && layer.id, err);
+      }
+    }
+    dirty = true;
+    return () => {
+      const i = layers.indexOf(layer);
+      if (i >= 0) layers.splice(i, 1);
+      try {
+        if (layer.dispose) layer.dispose();
+      } catch (err) {
+        console.warn("layer dispose", layer && layer.id, err);
+      }
+    };
+  }
+
+  function footprintToWorld(ring, heightM) {
+    if (!ring || ring.length < 3) return null;
+    let lon = 0;
+    let lat = 0;
+    for (const p of ring) {
+      lon += p[0];
+      lat += p[1];
+    }
+    lon /= ring.length;
+    lat /= ring.length;
+    const y = Math.floor(latToTileY(lat, CHUNK_Z));
+    if (y < 0 || y >= 2 ** CHUNK_Z) return null;
+    const x = wrapChunkX(Math.floor(lonToTileX(lon, CHUNK_Z)));
+    const key = `${CHUNK_Z}/${x}/${y}`;
+    const rec = chunks.get(key);
+    if (!rec) return null;
+    const footprintWorld = ring.map(([plon, plat]) => {
+      const p = localOf(plon, plat, x, y);
+      const h = terrain && terrain.sample ? terrain.sample(plon, plat) : 0;
+      return new THREE.Vector3(p.x, h, p.z);
+    });
+    return { key, footprintWorld, heightWorld: heightM };
   }
 
   // ------------------------------------------------------------ picking
@@ -1238,6 +1597,20 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     setWeatherLook(look) {
       wxLook = look;
     },
+    addLayer,
+    // paced = a frame for a running animation (crowd, signs): it renders, but is not a
+    // change, so it neither wakes the water shimmer nor extends the active period.
+    requestRender(paced = false) {
+      if (paced) pacedDirty = true;
+      else dirty = true;
+    },
+    footprintToWorld,
+    get sunState() {
+      return sunState;
+    },
+    get lightBlend() {
+      return lightBlend;
+    },
     pick,
     pickRay,
     plotById: (id) => plotIndex.get(id) || null,
@@ -1255,12 +1628,25 @@ export function createCity({ renderer, scene, camera, terrain, sun, lights = {} 
     onPlotsChanged(cb) {
       listeners.push(cb);
     },
-    // 0 = nothing, 1 = only the water animation is due, 2 = real change.
+    // 0 = nothing, 1 = only the water animation is due, 2 = real change,
+    // 3 = only a paced animation frame (the water moves with it).
     takeDirty(now, animate = true) {
+      if (sunDirty) {
+        sunDirty = false;
+        if (!lodOn) return 2;
+        dirty = true;
+      }
       if (!lodOn) return 0;
       if (dirty) {
         dirty = false;
+        lastWater = now; // this render shows the water too: no extra shimmer-only frame on top
+        pacedDirty = false;
         return 2;
+      }
+      if (pacedDirty) {
+        pacedDirty = false;
+        lastWater = now;
+        return 3;
       }
       if (animate && waterVisible && now - lastWater >= WATER_FRAME_MS) {
         lastWater = now;

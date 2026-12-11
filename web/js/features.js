@@ -386,7 +386,7 @@ export function createFeatures(scene) {
     sprite.userData.aspect = aspect;
     sprite.userData.px = style.size + 8;
     sprite.center.set(0.5, 0.5);
-    sprite.renderOrder = 10;
+    sprite.renderOrder = 16; // above the night and cloud overlays
     labelGroup.add(sprite);
     label.sprite = sprite;
     return sprite;
