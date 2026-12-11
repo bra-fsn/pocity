@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terrastead Game Hall</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><div><b>Game Hall</b><small>Terrastead skill games - experiment</small></div></div>
+  <nav class="tabs" id="tabs">
+    <button data-view="hall" class="on">Hall</button>
+    <button data-view="ledger">Ledger</button>
+    <button data-view="rules">Fair play</button>
+  </nav>
+  <div class="who">
+    <div class="wallet" title="Fake wallet for this browser session"><span id="balance">-</span><small>coins</small></div>
+    <select id="players" aria-label="Switch player"></select>
+    <button id="newPlayer" class="ghost" title="Debug: create another player (another wallet)">+ player</button>
+  </div>
+</header>
+<div class="strip" id="strip"></div>
+<main id="main"></main>
+<footer>Prototype. Coins are fake and never convert to money. Every result is decided by skill and computed on the server.</footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
