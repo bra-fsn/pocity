@@ -875,6 +875,11 @@ window.pocity = {
   stats: () => ({ renders, rendersLast2s: fpsWin.filter((t) => performance.now() - t < 2000).length, ...city.stats() }),
 };
 
+// Opt-in experiment (web/experiments/ride/): ?exp=ride adds a street-level ride-along camera.
+if (new URLSearchParams(location.search).get("exp") === "ride") {
+  import("/experiments/ride/ride.js").then((m) => m.start(window.pocity), (err) => console.warn("ride experiment", err));
+}
+
 let needsRender = true;
 let lastSig = "";
 let lastRevision = -1;
