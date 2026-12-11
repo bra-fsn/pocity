@@ -1,0 +1,8 @@
+version: 1
+mortgage:
+  ltv: 0.7
+  apr_expr: "reality.policy_rate + 0.03"
+  term_days: 3650
+  default_after_missed_days: 30
+deposit:
+  apr_expr: "max(0.0, reality.policy_rate - 0.01)"

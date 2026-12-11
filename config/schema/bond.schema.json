@@ -1,0 +1,382 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "familiarity_thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "known": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "regular": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "favourite": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "known",
+        "regular",
+        "favourite"
+      ]
+    },
+    "regular_perks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "price_mult": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 1
+        },
+        "fun_bonus": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "price_mult",
+        "fun_bonus"
+      ]
+    },
+    "choices": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "options": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "morning_hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "evening_hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "boost": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "food": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "fun": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            }
+          },
+          "required": [
+            "food",
+            "fun"
+          ]
+        },
+        "trait_step": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5
+        }
+      },
+      "required": [
+        "options",
+        "morning_hour",
+        "evening_hour",
+        "boost",
+        "trait_step"
+      ]
+    },
+    "passport": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stamps": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        },
+        "city_complete_reward": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      },
+      "required": [
+        "stamps",
+        "city_complete_reward"
+      ]
+    },
+    "friendship": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "meet_radius_m": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "levels": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        }
+      },
+      "required": [
+        "meet_radius_m",
+        "levels"
+      ]
+    },
+    "nudges_per_day": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+    },
+    "nudge_radius_m": {
+      "type": "number",
+      "minimum": 100,
+      "maximum": 100000
+    },
+    "choice_radius_m": {
+      "type": "number",
+      "minimum": 100,
+      "maximum": 100000
+    },
+    "visit_radius_m": {
+      "type": "number",
+      "minimum": 100,
+      "maximum": 100000
+    },
+    "max_hobbies": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default_share_of_wage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max_share_of_wage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "default_share_of_wage",
+        "max_share_of_wage"
+      ]
+    },
+    "trait_affinity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "groceries": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "cafe": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "restaurant": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "bar": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "clothing": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "home": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "pharmacy": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "vehicles": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "electronics": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "leisure": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "hobby": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "personal_care": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        },
+        "hotel": {
+          "type": "string",
+          "enum": [
+            "foodie",
+            "sporty",
+            "night_owl",
+            "bookworm",
+            "explorer",
+            "social",
+            "homebody"
+          ]
+        }
+      }
+    }
+  },
+  "required": [
+    "version",
+    "familiarity_thresholds",
+    "regular_perks",
+    "choices",
+    "passport",
+    "friendship",
+    "nudges_per_day",
+    "nudge_radius_m",
+    "choice_radius_m",
+    "visit_radius_m",
+    "max_hobbies",
+    "budget",
+    "trait_affinity"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

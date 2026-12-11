@@ -1,0 +1,96 @@
+# Professions. ISCO-08 unit group, major group (wage key in the reality
+# snapshot), education tier, workplaces and training length.
+#
+# A workplace is a business category, a civic kind, or `office`.
+# `office` means any commercial or mixed plot with no business. The pick
+# is the nearest such plot to home, ties broken by plot_seed. Desk jobs
+# and trades whose employer is a company rather than a shop use it
+# (programmer, designer, accountant, lawyer, clerk, builder, electrician,
+# plumber, bus_driver).
+#
+# training_days rises with the education tier: none 2–3, vocational 6–12,
+# degree 14–21.
+version: 1
+
+# Junior is the start (0 hours worked). 160 hours is four full weeks.
+# 800 hours is about five months of weekdays. Multipliers are about the
+# 25th, 50th and 75th percentile of the major-group wage.
+seniority:
+  junior: {mult: 0.8, hours: 0}
+  regular: {mult: 1.0, hours: 160}
+  senior: {mult: 1.3, hours: 800}
+
+training:
+  # Coins per study day, burned.
+  fee_coins_per_day: 8
+  # Wage while training, as a fraction of the junior wage of the new job.
+  part_time_wage_mult: 0.5
+
+# Default shift. Shift workplaces use their own opening hours instead.
+work_hours:
+  start: 9
+  end: 17
+  days: [1, 2, 3, 4, 5]
+
+list:
+  # 2221 Nursing professionals.
+  - {id: nurse, isco: "2221", major: "2", education: degree, workplaces: [hospital, clinic], training_days: 14}
+  # 2211 Generalist medical practitioners.
+  - {id: doctor, isco: "2211", major: "2", education: degree, workplaces: [hospital, clinic], training_days: 21}
+  # 2330 Secondary education teachers. Also placed in kindergarten,
+  # university and college buildings; university lecturers are `professor`.
+  - {id: teacher, isco: "2330", major: "2", education: degree, workplaces: [school, kindergarten, university, college], training_days: 14}
+  # 2310 University and higher education teachers.
+  - {id: professor, isco: "2310", major: "2", education: degree, workplaces: [university, college], training_days: 21}
+  # 5120 Cooks.
+  - {id: cook, isco: "5120", major: "5", education: vocational, workplaces: [restaurant, hotel], training_days: 8}
+  # 5131 Waiters.
+  - {id: waiter, isco: "5131", major: "5", education: none, workplaces: [restaurant, bar, hotel], training_days: 3}
+  # 5132 Bartenders. Café baristas sit here; 5131 is waiters.
+  - {id: barista, isco: "5132", major: "5", education: none, workplaces: [cafe], training_days: 2}
+  # 5223 Shop sales assistants.
+  - {id: shop_assistant, isco: "5223", major: "5", education: none, workplaces: [groceries, clothing, home, electronics, hobby, pharmacy], training_days: 2}
+  # 5230 Cashiers and ticket clerks.
+  - {id: cashier, isco: "5230", major: "5", education: none, workplaces: [groceries, clothing, electronics], training_days: 2}
+  # 8322 Car, taxi and van drivers.
+  - {id: driver, isco: "8322", major: "8", education: vocational, workplaces: [vehicles], training_days: 6}
+  # 8331 Bus and tram drivers. No transit civic kind, so the workplace is an office.
+  - {id: bus_driver, isco: "8331", major: "8", education: vocational, workplaces: [office], training_days: 7}
+  # 7231 Motor vehicle mechanics and repairers.
+  - {id: mechanic, isco: "7231", major: "7", education: vocational, workplaces: [vehicles], training_days: 10}
+  # 7111 House builders.
+  - {id: builder, isco: "7111", major: "7", education: vocational, workplaces: [office], training_days: 10}
+  # 7411 Building and related electricians.
+  - {id: electrician, isco: "7411", major: "7", education: vocational, workplaces: [office], training_days: 10}
+  # 7126 Plumbers and pipe fitters.
+  - {id: plumber, isco: "7126", major: "7", education: vocational, workplaces: [office], training_days: 10}
+  # 2512 Software developers.
+  - {id: programmer, isco: "2512", major: "2", education: degree, workplaces: [office], training_days: 14}
+  # 2166 Graphic and multimedia designers.
+  - {id: designer, isco: "2166", major: "2", education: degree, workplaces: [office], training_days: 14}
+  # 2411 Accountants.
+  - {id: accountant, isco: "2411", major: "2", education: degree, workplaces: [office, bank], training_days: 14}
+  # 2412 Financial and investment advisers.
+  - {id: banker, isco: "2412", major: "2", education: degree, workplaces: [bank], training_days: 14}
+  # 2611 Lawyers.
+  - {id: lawyer, isco: "2611", major: "2", education: degree, workplaces: [office], training_days: 18}
+  # 5412 Police officers.
+  - {id: police_officer, isco: "5412", major: "5", education: vocational, workplaces: [police], training_days: 12}
+  # 5411 Fire-fighters.
+  - {id: firefighter, isco: "5411", major: "5", education: vocational, workplaces: [fire_station], training_days: 12}
+  # 2622 Librarians and related information professionals.
+  - {id: librarian, isco: "2622", major: "2", education: degree, workplaces: [library], training_days: 14}
+  # 5113 Travel guides. There is no separate museum-guide unit group.
+  - {id: museum_guide, isco: "5113", major: "5", education: vocational, workplaces: [museum], training_days: 6}
+  # 5141 Hairdressers.
+  - {id: hairdresser, isco: "5141", major: "5", education: vocational, workplaces: [personal_care], training_days: 8}
+  # 2262 Pharmacists.
+  - {id: pharmacist, isco: "2262", major: "2", education: degree, workplaces: [pharmacy], training_days: 21}
+  # 9112 Cleaners and helpers in offices, hotels and other establishments.
+  - {id: cleaner, isco: "9112", major: "9", education: none, workplaces: [hotel, office, restaurant], training_days: 2}
+  # 4110 General office clerks.
+  - {id: clerk, isco: "4110", major: "4", education: vocational, workplaces: [office, townhall, post_office, bank], training_days: 6}
+  # 4224 Hotel receptionists.
+  - {id: hotel_receptionist, isco: "4224", major: "4", education: vocational, workplaces: [hotel], training_days: 6}
+  # 2651 Visual artists.
+  - {id: artist, isco: "2651", major: "2", education: degree, workplaces: [museum, hobby], training_days: 14}

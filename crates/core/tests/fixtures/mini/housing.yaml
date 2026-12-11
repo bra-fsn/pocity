@@ -1,0 +1,10 @@
+version: 1
+homeless:
+  can_run_business: false
+  productivity_mult: 0.9
+vacancy:
+  base_rate: 0.05
+  npc_tenant_fill_expr: "clamp(0.15 * pow(market_rent / max(1.0, asked_rent), 3.0), 0.0, 0.6)"
+unit_area_m2: 60.0
+rental_band: 0.5
+max_failed_rent_days: 3

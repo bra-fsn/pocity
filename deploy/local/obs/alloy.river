@@ -1,0 +1,108 @@
+// Local collector. Scrapes service metrics into Mimir and tails Docker
+// container logs into Loki. A production cluster uses discovery.kubernetes
+// instead of discovery.docker; do not enable both in this file.
+//
+// discovery.kubernetes "pods" {
+//   role = "pod"
+// }
+// discovery.relabel "pods" {
+//   targets = discovery.kubernetes.pods.targets
+//   rule {
+//     source_labels = ["__meta_kubernetes_pod_label_app"]
+//     target_label  = "service"
+//   }
+// }
+// loki.source.kubernetes "pods" {
+//   targets    = discovery.relabel.pods.output
+//   forward_to = [loki.process.json.receiver]
+// }
+
+prometheus.scrape "services" {
+  targets = [
+    { "__address__" = "api:9100", "service" = "api" },
+    { "__address__" = "tick:9100", "service" = "tick" },
+    { "__address__" = "rt:9100", "service" = "rt" },
+    { "__address__" = "snapshot:9100", "service" = "snapshot" },
+    { "__address__" = "admin:9100", "service" = "admin" },
+    { "__address__" = "nats-exporter:7777", "service" = "nats" },
+    { "__address__" = "postgres-exporter:9187", "service" = "postgres" },
+  ]
+  forward_to      = [prometheus.remote_write.mimir.receiver]
+  scrape_interval = "15s"
+}
+
+prometheus.remote_write "mimir" {
+  endpoint {
+    url = "http://mimir:8080/api/v1/push"
+  }
+}
+
+// The Docker API is reached through a read-only socket proxy (containers and
+// logs only), never the raw socket. Only this compose project's containers.
+discovery.docker "containers" {
+  host = "tcp://dockerproxy:2375"
+
+  filter {
+    name   = "label"
+    values = [format("com.docker.compose.project=%s", sys.env("COMPOSE_PROJECT_NAME"))]
+  }
+}
+
+discovery.relabel "logs" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["service"]
+    regex         = ""
+    action        = "drop"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "tcp://dockerproxy:2375"
+  targets    = discovery.relabel.logs.output
+  forward_to = [loki.process.json.receiver]
+}
+
+loki.process "json" {
+  forward_to = [loki.write.default.receiver]
+
+  stage.json {
+    expressions = {
+      level       = "level",
+      city_id     = "city_id",
+      nested_city = "fields.city_id",
+    }
+    drop_malformed = false
+  }
+
+  stage.template {
+    source   = "city_label"
+    template = "{{ if .city_id }}{{ .city_id }}{{ else }}{{ .nested_city }}{{ end }}"
+  }
+
+  // level is a low-cardinality label. city_id is unbounded, so it is Loki
+  // structured metadata: filter with `| city_id="42"`, not a stream selector.
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+
+  stage.structured_metadata {
+    values = {
+      city_id = "city_label",
+    }
+  }
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

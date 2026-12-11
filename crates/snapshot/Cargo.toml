@@ -1,0 +1,50 @@
+[package]
+name = "terra-snapshot"
+version = "0.1.0"
+description = "Public city snapshots for spectators and map layers"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "terra_snapshot"
+path = "src/lib.rs"
+
+[[bin]]
+name = "terra-snapshot"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+async-nats = { workspace = true, features = ["chrono"] }
+blake3 = { workspace = true }
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
+object_store = { workspace = true }
+clap = { workspace = true }
+terra-core = { path = "../core" }
+terra-db = { path = "../db" }
+flate2 = "=1.1.4"
+chrono-tz = "=0.10.4"
+
+[dev-dependencies]
+tokio = { workspace = true }
+sqlx = { workspace = true }
+serde_json = { workspace = true }
+async-nats = { workspace = true, features = ["chrono"] }
+chrono = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

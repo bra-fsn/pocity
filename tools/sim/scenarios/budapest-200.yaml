@@ -1,0 +1,54 @@
+# 200 bots in Budapest for 30 accelerated days.
+# City id is the OSM relation (admin_level 6), not the example id in the API
+# contract samples. Shares sum to 1 and divide 200 evenly.
+name: budapest-200
+city_id: 37244
+city_name: Budapest
+country: HU
+tz: Europe/Budapest
+center: [19.040236, 47.497912]
+bots: 200
+days: 30
+tick_acceleration: 1800
+seed: 23
+locale: en
+starter_grant_centi: 120000
+grace_days: 30
+fire_sale_days: 90
+reset_after_days: 90
+sim_bounds:
+  max_supply_drift_per_day: 0.03
+  max_npc_share_drop_per_day: 0.05
+rate_limits:
+  mutate_per_s: 2
+  mutate_burst: 10
+  read_per_s: 30
+archetypes:
+  drifter:
+    share: 0.20
+    professions: [cleaner, shop_assistant, barista, cashier]
+    hobbies: [nature, music]
+  renter:
+    share: 0.30
+    professions: [barista, nurse, teacher, cook, waiter, cashier, clerk]
+    hobbies: [food, reading]
+  landlord:
+    share: 0.12
+    professions: [accountant, banker, clerk, lawyer]
+    hobbies: [reading, culture]
+  shopkeeper:
+    share: 0.16
+    professions: [shop_assistant, cook, barista, hairdresser]
+    hobbies: [food, shopping]
+  flipper:
+    share: 0.08
+    professions: [accountant, lawyer, banker]
+    hobbies: [shopping, culture]
+  politician:
+    share: 0.06
+    professions: [lawyer, teacher, clerk]
+    hobbies: [culture, reading]
+  absent:
+    share: 0.08
+    professions: [cashier, driver, cleaner]
+    hobbies: [sport, music]

@@ -1,0 +1,11 @@
+out
+__pycache__
+.pytest_cache
+.ruff_cache
+.venv
+tests
+requirements-dev.txt
+pytest.ini
+ruff.toml
+*.pyc
+.gitignore

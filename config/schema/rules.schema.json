@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "max_build_slope_deg": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 45
+    }
+  },
+  "required": [
+    "version",
+    "max_build_slope_deg"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

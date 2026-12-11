@@ -1,0 +1,48 @@
+# Daily schedule in local hours. The block that starts at `from` runs until
+# the next block. Weekday is Monday–Friday; weekend is Saturday and Sunday.
+version: 1
+
+weekday:
+  - {from: 7, kind: breakfast}
+  - {from: 9, kind: work}
+  - {from: 12, kind: lunch}
+  - {from: 13, kind: work}
+  - {from: 17, kind: hobby}
+  - {from: 20, kind: dinner}
+  - {from: 23, kind: sleep}
+
+weekend:
+  - {from: 9, kind: breakfast}
+  - {from: 11, kind: hobby}
+  - {from: 13, kind: lunch}
+  - {from: 15, kind: shopping}
+  - {from: 19, kind: dinner}
+  - {from: 23, kind: sleep}
+
+# Hobby id → place categories the routine may visit.
+# park, library and museum are civic or outdoor places, not business categories.
+hobby_places:
+  sport: [leisure]
+  reading: [hobby, library]
+  cinema: [leisure]
+  music: [bar, leisure]
+  food: [restaurant, cafe]
+  nature: [park]
+  shopping: [clothing, electronics, home]
+  nightlife: [bar]
+  culture: [museum, leisure]
+
+# When this is true the routine prefers indoor places.
+indoor_when_expr: "weather.precip_mm_h > 0.5 || weather.temp_c < -5.0 || weather.thunder > 0.5"
+
+# Fixed month-day holidays only. Easter and other movable feasts are omitted.
+holidays:
+  HU: ["01-01", "03-15", "05-01", "08-20", "10-23", "11-01", "12-25", "12-26"]
+  DE: ["01-01", "05-01", "10-03", "12-25", "12-26"]
+  AT: ["01-01", "05-01", "10-26", "11-01", "12-08", "12-25", "12-26"]
+  SK: ["01-01", "01-06", "05-01", "05-08", "07-05", "08-29", "09-01", "09-15", "11-01", "11-17", "12-24", "12-25", "12-26"]
+  RO: ["01-01", "01-02", "01-24", "05-01", "06-01", "08-15", "11-30", "12-01", "12-25", "12-26"]
+  GB: ["01-01", "12-25", "12-26"]
+  US: ["01-01", "06-19", "07-04", "11-11", "12-25"]
+  FR: ["01-01", "05-01", "05-08", "07-14", "08-15", "11-01", "11-11", "12-25"]
+  default: ["01-01", "12-25"]

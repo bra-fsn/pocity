@@ -1,0 +1,50 @@
+# Council size, election calendar, lever bounds.
+version: 1
+
+# One seat per 20 members, never under 3 or over 15.
+council_size_expr: "clamp(floor(city.members / 20.0), 3.0, 15.0)"
+
+# Below this many player members the NPC council stays in office.
+min_members_for_player_council: 3
+
+election:
+  notice_days: 14
+  candidacy_days: 7
+  voting_days: 3
+  residency_days_to_vote: 30
+  # One fixed calendar day per country, spread across the year.
+  # These are the game's election days, not a copy of movable real polls.
+  calendar:
+    HU: {month: 10, day: 1}
+    DE: {month: 9, day: 20}
+    AT: {month: 4, day: 24}
+    SK: {month: 2, day: 15}
+    RO: {month: 6, day: 7}
+    GB: {month: 5, day: 6}
+    US: {month: 7, day: 4}
+    FR: {month: 3, day: 22}
+    default: {month: 11, day: 1}
+
+proposal:
+  duration_days: 3
+  # Share of the council that must vote yes.
+  pass_ratio: 0.5
+
+levers:
+  property_tax_rate:
+    min: 0.0
+    max: 0.03
+  sales_tax_rate:
+    min: 0.0
+    max: 0.25
+  inactivity_n:
+    min: 2
+    max: 20
+    default: 5
+  budget:
+    items: [parks, roads, buses]
+    # The three shares must sum to this.
+    sum: 1.0
+  zoning:
+    # Categories a council may allow or deny, read from businesses.yaml.
+    categories_from: businesses.categories

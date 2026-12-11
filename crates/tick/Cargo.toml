@@ -1,0 +1,43 @@
+[package]
+name = "terra-tick"
+version = "0.1.0"
+description = "Hourly city tick: scheduler, workers, and life stages"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "terra_tick"
+
+[[bin]]
+name = "terra-tick"
+path = "src/main.rs"
+
+[dependencies]
+terra-core = { path = "../core", version = "0.1.0" }
+terra-db = { path = "../db", version = "0.1.0" }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true, features = ["v5"] }
+chrono = { workspace = true }
+chrono-tz = "=0.10.4"
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+async-nats = { workspace = true }
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
+object_store = { workspace = true }
+clap = { workspace = true }
+blake3 = { workspace = true }
+rand = { workspace = true }
+rand_chacha = { workspace = true }
+
+[lints]
+workspace = true

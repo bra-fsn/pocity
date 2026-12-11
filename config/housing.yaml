@@ -1,0 +1,26 @@
+# Housing. A rental is one flat-sized unit, not the whole building.
+# units = max(1, floor(area_m2 * max(1, levels) * 0.8 / unit_area_m2)).
+version: 1
+
+homeless:
+  can_run_business: false
+  # Applied on top of the needs productivity.
+  productivity_mult: 0.9
+
+# Standard flat. A 40 m² example in BALANCE.md is smaller than this and
+# is priced from floor area, not forced into one unit.
+unit_area_m2: 60.0
+
+# Listed unit rent must sit within ± this fraction of the computed unit rent.
+rental_band: 0.5
+
+# Consecutive failed rent days before eviction.
+max_failed_rent_days: 3
+
+vacancy:
+  # City vacancy starts here and is smoothed toward the observed rate.
+  base_rate: 0.05
+  # market_rent and asked_rent are bound by the caller (coins per day).
+  # At the market rent the fill probability is 0.15; a deep discount
+  # approaches 0.60; a high ask falls toward 0.
+  npc_tenant_fill_expr: "clamp(0.15 * pow(market_rent / max(1.0, asked_rent), 3.0), 0.0, 0.6)"

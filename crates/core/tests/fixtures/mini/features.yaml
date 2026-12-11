@@ -1,0 +1,17 @@
+version: 1
+flags:
+  banks: true
+  civic: true
+  hazards: true
+  weather_demand: true
+  friendships: true
+rate_limits:
+  mutate_per_s: 2
+  mutate_burst: 10
+  read_per_s: 30
+sim_bounds:
+  max_supply_drift_per_day: 0.03
+  max_npc_share_drop_per_day: 0.05
+auth:
+  magic_links_per_hour: 3
+  token_minutes: 15

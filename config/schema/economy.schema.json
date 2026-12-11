@@ -1,0 +1,287 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "starter_grant": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "plot_value_per_m2_expr": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".+"
+    },
+    "plot_value_expr": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".+"
+    },
+    "kind_mult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "residential": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "commercial": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "mixed": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "civic": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "industrial": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "other": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
+        }
+      },
+      "required": [
+        "residential",
+        "commercial",
+        "mixed",
+        "civic",
+        "industrial",
+        "other"
+      ]
+    },
+    "rent_yield_per_year": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.2
+    },
+    "npc_market": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sell_at": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 1.5
+        },
+        "buy_back_at": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "quick_resale_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 365
+        },
+        "quick_resale_buy_back_at": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "sell_at",
+        "buy_back_at",
+        "quick_resale_days",
+        "quick_resale_buy_back_at"
+      ]
+    },
+    "p2p_band": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "transfer_tax": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.2
+    },
+    "default_taxes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "property_rate_per_year": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.1
+        },
+        "sales_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5
+        }
+      },
+      "required": [
+        "property_rate_per_year",
+        "sales_rate"
+      ]
+    },
+    "upkeep_per_year_of_value": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.1
+    },
+    "condition_decay_per_day": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.05
+    },
+    "bankruptcy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "grace_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 365
+        },
+        "fire_sale_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "reset_after_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3650
+        },
+        "fresh_start_cooldown_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3650
+        }
+      },
+      "required": [
+        "grace_days",
+        "fire_sale_ratio",
+        "reset_after_days",
+        "fresh_start_cooldown_days"
+      ]
+    },
+    "npc_owner_shares": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "resident": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "company": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "municipality": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "resident",
+        "company",
+        "municipality"
+      ]
+    },
+    "styles": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      }
+    },
+    "upgrade": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "condition_cost_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "floor_cost_mult": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "default_floor_cap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        }
+      },
+      "required": [
+        "condition_cost_ratio",
+        "floor_cost_mult",
+        "default_floor_cap"
+      ]
+    },
+    "auction": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_increment_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5
+        },
+        "min_increment_coins": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "fire_sale_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650
+        }
+      },
+      "required": [
+        "min_increment_ratio",
+        "min_increment_coins",
+        "fire_sale_days"
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "starter_grant",
+    "plot_value_per_m2_expr",
+    "plot_value_expr",
+    "kind_mult",
+    "rent_yield_per_year",
+    "npc_market",
+    "p2p_band",
+    "transfer_tax",
+    "default_taxes",
+    "upkeep_per_year_of_value",
+    "condition_decay_per_day",
+    "bankruptcy",
+    "npc_owner_shares",
+    "styles",
+    "upgrade",
+    "auction"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

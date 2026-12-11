@@ -1,0 +1,256 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "seniority": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "junior": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mult": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 2
+            },
+            "hours": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          "required": [
+            "mult",
+            "hours"
+          ]
+        },
+        "regular": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mult": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 2
+            },
+            "hours": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          "required": [
+            "mult",
+            "hours"
+          ]
+        },
+        "senior": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mult": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 2
+            },
+            "hours": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          "required": [
+            "mult",
+            "hours"
+          ]
+        }
+      },
+      "required": [
+        "junior",
+        "regular",
+        "senior"
+      ]
+    },
+    "training": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fee_coins_per_day": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "part_time_wage_mult": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "fee_coins_per_day",
+        "part_time_wage_mult"
+      ]
+    },
+    "work_hours": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24
+        },
+        "days": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 7,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          }
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "days"
+      ]
+    },
+    "list": {
+      "type": "array",
+      "minItems": 30,
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "nurse",
+              "doctor",
+              "teacher",
+              "professor",
+              "cook",
+              "waiter",
+              "barista",
+              "shop_assistant",
+              "cashier",
+              "driver",
+              "bus_driver",
+              "mechanic",
+              "builder",
+              "electrician",
+              "plumber",
+              "programmer",
+              "designer",
+              "accountant",
+              "banker",
+              "lawyer",
+              "police_officer",
+              "firefighter",
+              "librarian",
+              "museum_guide",
+              "hairdresser",
+              "pharmacist",
+              "cleaner",
+              "clerk",
+              "hotel_receptionist",
+              "artist"
+            ]
+          },
+          "isco": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$"
+          },
+          "major": {
+            "type": "string",
+            "pattern": "^[1-9]$"
+          },
+          "education": {
+            "type": "string",
+            "enum": [
+              "none",
+              "vocational",
+              "degree"
+            ]
+          },
+          "workplaces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "groceries",
+                "cafe",
+                "restaurant",
+                "bar",
+                "clothing",
+                "home",
+                "pharmacy",
+                "vehicles",
+                "electronics",
+                "leisure",
+                "hobby",
+                "personal_care",
+                "hotel",
+                "school",
+                "university",
+                "college",
+                "kindergarten",
+                "hospital",
+                "clinic",
+                "bank",
+                "police",
+                "fire_station",
+                "townhall",
+                "place_of_worship",
+                "library",
+                "museum",
+                "post_office",
+                "office"
+              ]
+            }
+          },
+          "training_days": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 21
+          }
+        },
+        "required": [
+          "id",
+          "isco",
+          "major",
+          "education",
+          "workplaces",
+          "training_days"
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "seniority",
+    "training",
+    "work_hours",
+    "list"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

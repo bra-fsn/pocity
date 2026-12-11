@@ -1,0 +1,82 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [19.0, 47.5]},
+      "properties": {
+        "eventtype": "FL",
+        "eventid": 10,
+        "alertlevel": "Green",
+        "iscurrent": "true",
+        "fromdate": "2026-12-01T00:00:00",
+        "name": "Flood in Hungary",
+        "url": {
+          "geometry": "https://www.gdacs.org/gdacsapi/api/polygons/getgeometry?eventtype=FL&eventid=10",
+          "report": "https://www.gdacs.org/report.aspx?eventid=10&eventtype=FL"
+        }
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [120.0, 15.0]},
+      "properties": {
+        "eventtype": "TC",
+        "eventid": 20,
+        "alertlevel": "Orange",
+        "iscurrent": "true",
+        "fromdate": "2026-12-02T06:00:00Z",
+        "name": "Cyclone",
+        "url": {"report": "https://www.gdacs.org/report.aspx?eventid=20&eventtype=TC"}
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Polygon", "coordinates": [[[10, 40], [11, 40], [11, 41], [10, 40]]]},
+      "properties": {
+        "eventtype": "WF",
+        "eventid": 30,
+        "alertlevel": "Red",
+        "iscurrent": "true",
+        "fromdate": "2026-11-01T00:00:00",
+        "name": "Wildfire"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [140.0, 35.0]},
+      "properties": {
+        "eventtype": "EQ",
+        "eventid": 40,
+        "alertlevel": "Red",
+        "iscurrent": "true",
+        "fromdate": "2026-12-03T00:00:00",
+        "name": "Quake left to USGS"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [1.0, 1.0]},
+      "properties": {
+        "eventtype": "VO",
+        "eventid": 50,
+        "alertlevel": "Orange",
+        "iscurrent": "false",
+        "fromdate": "2020-01-01T00:00:00",
+        "name": "Old volcano"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [-90.0, 15.0]},
+      "properties": {
+        "eventtype": "DR",
+        "eventid": 60,
+        "alertlevel": "Orange",
+        "iscurrent": "true",
+        "fromdate": "2026-04-21T00:00:00",
+        "name": "Drought"
+      }
+    }
+  ]
+}

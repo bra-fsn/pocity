@@ -1,0 +1,42 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "ci41586944",
+      "geometry": {"type": "Point", "coordinates": [-118.5, 33.8, 11.0]},
+      "properties": {
+        "mag": 3.65,
+        "place": "Hermosa Beach, CA",
+        "time": 1796684329960,
+        "title": "M 3.7",
+        "url": "https://earthquake.usgs.gov/earthquakes/eventpage/ci41586944",
+        "type": "earthquake"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "us6000big1",
+      "geometry": {"type": "Point", "coordinates": [19.05, 47.5, 10.0]},
+      "properties": {
+        "mag": 6.4,
+        "place": "Hungary",
+        "time": 1796680000000,
+        "title": "M 6.4 - Hungary",
+        "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000big1",
+        "type": "earthquake"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "us6000blast",
+      "geometry": {"type": "Point", "coordinates": [19.1, 47.4, 0.0]},
+      "properties": {
+        "mag": 5.4,
+        "place": "quarry",
+        "time": 1796680000000,
+        "type": "quarry blast"
+      }
+    }
+  ]
+}

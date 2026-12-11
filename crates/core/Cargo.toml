@@ -1,0 +1,47 @@
+[package]
+name = "terra-core"
+version = "0.1.0"
+description = "Domain types, config bundle, and CEL formulas for Terrastead"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "terra_core"
+
+[dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync"] }
+tokio-util = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+async-nats = { workspace = true }
+cel-interpreter = { workspace = true }
+blake3 = { workspace = true }
+ipnet = "2.11.0"
+uuid = { workspace = true, features = ["v7", "serde"] }
+chrono = { workspace = true, features = ["clock", "serde"] }
+clap = { workspace = true, features = ["derive"] }
+metrics = { workspace = true }
+object_store = { workspace = true }
+arc-swap = "1.9"
+bytes = "1"
+jsonschema = "0.65"
+png = "0.18.1"
+rand = { version = "0.10.5", features = ["chacha"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+insta = { version = "1.43.2", features = ["yaml"] }
+proptest = "1.6.0"
+serde = { version = "1.0.230", features = ["derive"] }
+chrono = { version = "0.4.46", features = ["serde"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,26 @@
+# Travel. Game progress = real elapsed time * speedup.
+# At 24, a one-hour real trip finishes in 2.5 real minutes.
+version: 1
+
+speedup: 24.0
+
+# Speeds are trip speeds in km/h. Fares are coins. Walk is free.
+# Flight is offered only past min_km.
+modes:
+  walk:
+    kmh: 5.0
+    fare_base: 0.0
+    fare_per_km: 0.0
+  bus:
+    kmh: 60.0
+    fare_base: 2.0
+    fare_per_km: 0.08
+  train:
+    kmh: 120.0
+    fare_base: 5.0
+    fare_per_km: 0.10
+  flight:
+    kmh: 700.0
+    fare_base: 60.0
+    fare_per_km: 0.12
+    min_km: 300.0

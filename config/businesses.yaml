@@ -1,0 +1,315 @@
+# Business categories, demand and the POI tag map.
+#
+# omt patterns are a verbatim copy of the business-category rules in
+# web/js/city/poi-categories.js (OpenMapTiles class|subclass). A null rule
+# in that file is not a category: lodging|dormitory and art_gallery|artwork
+# stay out, so building=dormitory and tourism=artwork are not hotels or leisure.
+#
+# osm tags are the raw OSM key/value pairs that Planetiler's OpenMapTiles
+# profile v3.16 turns into a class|subclass matching one of those patterns.
+# Cited from openmaptiles/planetiler-openmaptiles tag v3.16 (2026-01-21),
+# which tracks OpenMapTiles v3.16:
+#   subclass = the matched tag value, mapping_key = the tag key
+#     (org.openmaptiles.generated.Tables, OsmPoiPoint and OsmPoiPolygon,
+#      generated from layers/poi/mapping.yaml)
+#   class = Poi.FieldMappings.Class, first matching subclass rule, else
+#     the subclass itself (layers/poi/poi.yaml;
+#     org.openmaptiles.layers.Poi#poiClass)
+#   amenity=university is forced to class college before that lookup.
+# A tag is listed when classifyPoi(class, subclass) in poi-categories.js
+# returns this category (exact class|subclass, then class|*).
+#
+# Patterns kept in omt that v3.16 emits nothing for, because the tag is
+# absent from mapping.yaml or the class is rewritten onto another pattern
+# in the same category: shop|tea, shop|pastry, food_court|*, biergarten|*,
+# pub|*, nightclub|*, greengrocer|*, shop|supermarket, shop|deli,
+# shop|seafood, shop|greengrocer, shop|clothes, shop|bag, shop|houseware,
+# shop|kitchen, shop|lighting, shop|medical_supply, car_repair|*,
+# car_wash|*, motorcycle|*, shop|car, shop|car_repair, shop|bicycle,
+# shop|tyres, shop|car_parts, shop|telecommunication, fitness_centre|*,
+# bowling_alley|*, casino|*, amusement|*, shop|books, shop|music,
+# shop|musical_instrument, shop|art, shop|craft, shop|games,
+# shop|collector, shop|hobby, shop|hairdresser, shop|laundry,
+# shop|dry_cleaning, shop|nail_salon, spa|*.
+# The tags those names suggest are included when a different pattern in
+# the same category matches the class Planetiler actually writes
+# (shop=supermarket is class grocery, so grocery|* catches it).
+# shop=art is class art_gallery, so it is leisure (art_gallery|art),
+# not hobby (shop|art). amenity=charging_station is class fuel, so it is
+# vehicles via fuel|*; the client's charging_station|* null never sees it.
+#
+# Unknown class shop (no pattern) falls back to hobby in the client.
+# Those tags are not listed here. T05, which reads osm only, will not
+# copy that fallback.
+#
+# hour_profile is 24 weights, index 0 = local midnight, used as the
+# current hour's weight in the demand expression. weather_mult is applied
+# by code, not by a formula: rain = type 1 and precip_mm_h > 0.5;
+# snow = type 2 and precip_mm_h > 0.2; hot = temp_c > 26; cold = temp_c < 0.
+# A missing weather key means 1.
+#
+# share, hour_profile and weather_factor in the demand expression are
+# bound by the caller. share is the sum over COICOP divisions of
+# reality.coicop_shares[code] * share_of_coicop[category][code].
+version: 1
+
+price_levels:
+  budget: 0.8
+  standard: 1.0
+  premium: 1.3
+
+# Inclusive start hour, exclusive end hour, local time. End may wrap past midnight.
+hours:
+  day: [8, 17]
+  evening: [11, 22]
+  late: [16, 2]
+
+# Ceiling on staff per m² of floor. 0.03 means a 120 m² café may hire 3.
+staff_cap_per_m2: 0.03
+
+# Wage reference when the owner does not pick a profession for NPC staff.
+staff_wage_profession_fallback: shop_assistant
+
+categories:
+  groceries:
+    # Basket, not a single item. COGS share is the grocery trade's typical 70–80%.
+    coicop: "01"
+    need:
+      food: 35.0
+    base_ticket: 28.0
+    stock_ratio: 0.75
+    capacity_per_m2_per_hour: 0.05
+    omt: ["grocery|*", "bakery|*", "butcher|*", "greengrocer|*", "alcohol_shop|*", "shop|convenience", "shop|supermarket", "shop|deli", "shop|confectionery", "shop|chocolate", "shop|tobacco", "shop|general", "shop|seafood", "shop|greengrocer"]
+    osm:
+      amenity: ["marketplace"]
+      shop: ["alcohol", "bakery", "beverages", "butcher", "chocolate", "confectionery", "convenience", "deli", "delicatessen", "department_store", "general", "greengrocer", "supermarket", "tobacco", "wine"]
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 0, 0.4, 0.6, 0.8, 1, 0.95, 0.7, 0.6, 0.65, 0.85, 1, 0.9, 0.6, 0.3, 0, 0, 0]
+    weather_mult:
+      rain: 1.05
+      snow: 0.9
+  cafe:
+    # A drink and a small bite. 0.14 customers per m² per hour fills a 120 m² café at about 17 an hour when the profile is 1. See BALANCE.md.
+    coicop: "11"
+    need:
+      fun: 10.0
+      food: 15.0
+    base_ticket: 6.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.14
+    omt: ["cafe|*", "ice_cream|*", "shop|coffee", "shop|tea", "shop|pastry"]
+    osm:
+      amenity: ["cafe", "ice_cream"]
+      shop: ["coffee", "ice_cream"]
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 0.4, 0.9, 1, 0.85, 0.8, 0.95, 0.85, 0.7, 0.75, 0.7, 0.55, 0.35, 0.2, 0.1, 0.05, 0, 0]
+    weather_mult:
+      rain: 1.25
+      hot: 1.3
+  restaurant:
+    # A meal. Food cost sits in the 30–35% band.
+    coicop: "11"
+    need:
+      food: 40.0
+      fun: 10.0
+    base_ticket: 18.0
+    stock_ratio: 0.32
+    capacity_per_m2_per_hour: 0.08
+    omt: ["restaurant|*", "fast_food|*", "food_court|*"]
+    osm:
+      amenity: ["fast_food", "food_court", "restaurant"]
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.7, 1, 0.95, 0.6, 0.3, 0.35, 0.6, 0.9, 1, 0.85, 0.5, 0.2, 0]
+    weather_mult:
+      rain: 1.1
+  bar:
+    # Drinks. Also takes a share of COICOP 02. High margin.
+    coicop: "11"
+    need:
+      fun: 25.0
+      food: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.28
+    capacity_per_m2_per_hour: 0.1
+    omt: ["bar|*", "beer|*", "biergarten|*", "pub|*", "nightclub|*"]
+    osm:
+      amenity: ["bar", "biergarten", "nightclub", "pub"]
+    hour_profile: [0.3, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.3, 0.5, 0.75, 0.9, 1, 0.95, 0.8, 0.55]
+    weather_mult:
+      hot: 1.2
+      cold: 0.9
+  clothing:
+    # One clothing purchase, not a whole wardrobe.
+    coicop: "03"
+    need:
+      fun: 8.0
+    base_ticket: 55.0
+    stock_ratio: 0.5
+    capacity_per_m2_per_hour: 0.03
+    omt: ["clothing_store|*", "shop|clothes", "shop|shoes", "shop|bag", "shop|jewelry", "shop|watches", "shop|fabric", "shop|tailor"]
+    osm:
+      shop: ["bag", "clothes", "fabric", "jewelry", "shoes", "tailor", "watches"]
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.4, 0.7, 0.9, 0.85, 0.8, 0.9, 1, 0.85, 0.6, 0.3, 0, 0, 0, 0]
+    weather_mult:
+      rain: 0.85
+  home:
+    # Hardware and housewares. Goods are most of the ticket.
+    coicop: "05"
+    need:
+      fun: 5.0
+    base_ticket: 40.0
+    stock_ratio: 0.6
+    capacity_per_m2_per_hour: 0.02
+    omt: ["shop|furniture", "shop|interior_decoration", "shop|hardware", "shop|doityourself", "shop|florist", "shop|garden_centre", "shop|houseware", "shop|kitchen", "shop|lighting", "shop|carpet", "shop|antiques"]
+    osm:
+      shop: ["antiques", "carpet", "doityourself", "florist", "furniture", "garden_centre", "hardware", "interior_decoration"]
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.4, 0.7, 0.9, 0.8, 0.7, 0.75, 0.9, 1, 0.7, 0.3, 0, 0, 0, 0, 0]
+    weather_mult:
+      rain: 0.9
+  pharmacy:
+    # A retail pharmacy visit. Health services stay civic.
+    coicop: "06"
+    need:
+      rest: 10.0
+    base_ticket: 12.0
+    stock_ratio: 0.7
+    capacity_per_m2_per_hour: 0.05
+    omt: ["pharmacy|*", "shop|chemist", "shop|optician", "shop|hearing_aids", "shop|medical_supply"]
+    osm:
+      amenity: ["pharmacy"]
+      shop: ["chemist", "hearing_aids", "optician"]
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.7, 0.8, 0.85, 0.7, 0.6, 0.6, 0.7, 0.85, 0.9, 0.7, 0.4, 0, 0, 0, 0]
+    weather_mult:
+      rain: 1.05
+      cold: 1.1
+  vehicles:
+    # A fuel or repair visit, not the price of a car.
+    coicop: "07"
+    need:
+      fun: 5.0
+    base_ticket: 25.0
+    stock_ratio: 0.75
+    capacity_per_m2_per_hour: 0.02
+    omt: ["fuel|*", "car|*", "car_repair|*", "car_wash|*", "bicycle|*", "bicycle_rental|*", "motorcycle|*", "shop|car", "shop|car_repair", "shop|motorcycle", "shop|bicycle", "shop|tyres", "shop|car_parts"]
+    osm:
+      amenity: ["bicycle_rental", "charging_station", "fuel"]
+      shop: ["bicycle", "car", "car_parts", "car_repair", "motorcycle"]
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 0.5, 0.8, 0.9, 0.7, 0.6, 0.5, 0.5, 0.6, 0.8, 0.9, 0.7, 0.4, 0, 0, 0, 0, 0]
+    weather_mult:
+      snow: 0.7
+  electronics:
+    # A device purchase. Also a slice of recreation (COICOP 09).
+    coicop: "08"
+    need:
+      fun: 12.0
+    base_ticket: 180.0
+    stock_ratio: 0.7
+    capacity_per_m2_per_hour: 0.02
+    omt: ["shop|electronics", "shop|mobile_phone", "shop|computer", "shop|video_games", "shop|photo", "shop|telecommunication"]
+    osm:
+      shop: ["computer", "electronics", "mobile_phone", "photo", "video_games"]
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.4, 0.7, 0.85, 0.8, 0.75, 0.9, 1, 0.9, 0.6, 0.3, 0, 0, 0, 0]
+    weather_mult:
+      rain: 0.95
+  leisure:
+    # A cinema ticket or a gym visit. Mostly labour, not goods.
+    coicop: "09"
+    need:
+      fun: 30.0
+    base_ticket: 15.0
+    stock_ratio: 0.2
+    capacity_per_m2_per_hour: 0.04
+    omt: ["sports_centre|*", "fitness_centre|*", "cinema|*", "theatre|*", "escape_game|*", "swimming_pool|*", "bowling_alley|*", "casino|*", "amusement|*", "attraction|attraction", "art_gallery|gallery", "art_gallery|arts_centre", "art_gallery|art", "zoo|*", "aquarium|*", "shop|ticket"]
+    osm:
+      amenity: ["arts_centre", "cinema", "swimming_pool", "theatre"]
+      shop: ["art", "ticket"]
+      leisure: ["escape_game", "sports_centre", "swimming_pool"]
+      tourism: ["aquarium", "attraction", "gallery", "zoo"]
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.3, 0.4, 0.6, 0.5, 0.55, 0.7, 0.85, 0.95, 1, 0.9, 0.7, 0.4, 0, 0]
+    weather_mult:
+      rain: 1.2
+  hobby:
+    # Books, toys, music, sport shops.
+    coicop: "09"
+    need:
+      fun: 25.0
+    base_ticket: 18.0
+    stock_ratio: 0.5
+    capacity_per_m2_per_hour: 0.03
+    omt: ["library|books", "shop|books", "shop|toys", "shop|sports", "music|*", "shop|music", "shop|musical_instrument", "shop|stationery", "shop|gift", "shop|pet", "shop|copyshop", "shop|art", "shop|craft", "chess|*", "shop|games", "shop|collector", "shop|hobby"]
+    osm:
+      shop: ["books", "copyshop", "gift", "music", "musical_instrument", "pet", "sports", "stationery", "toys"]
+      sport: ["chess"]
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.4, 0.7, 0.8, 0.7, 0.75, 0.85, 0.9, 0.8, 0.5, 0.2, 0, 0, 0, 0]
+    weather_mult:
+      rain: 1.2
+  personal_care:
+    # A haircut or similar. Service, so the goods share is low.
+    coicop: "12"
+    need:
+      fun: 15.0
+      rest: 5.0
+    base_ticket: 22.0
+    stock_ratio: 0.25
+    capacity_per_m2_per_hour: 0.04
+    omt: ["hairdresser|*", "shop|hairdresser", "shop|beauty", "shop|massage", "shop|cosmetics", "shop|perfumery", "shop|tattoo", "laundry|*", "shop|laundry", "shop|dry_cleaning", "shop|nail_salon", "spa|*"]
+    osm:
+      shop: ["beauty", "cosmetics", "dry_cleaning", "hairdresser", "laundry", "massage", "perfumery", "tattoo"]
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.8, 0.9, 0.7, 0.6, 0.75, 0.9, 1, 0.8, 0.4, 0, 0, 0, 0, 0]
+    weather_mult:
+      rain: 0.9
+  hotel:
+    # One night. Turnover per m² is low because a guest stays for hours.
+    coicop: "11"
+    need:
+      rest: 40.0
+      fun: 5.0
+    base_ticket: 110.0
+    stock_ratio: 0.25
+    capacity_per_m2_per_hour: 0.01
+    omt: ["lodging|*"]
+    osm:
+      tourism: ["alpine_hut", "bed_and_breakfast", "chalet", "guest_house", "hostel", "hotel", "motel"]
+    hour_profile: [0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.45, 0.4, 0.3, 0.25, 0.25, 0.25, 0.25, 0.6, 0.8, 0.9, 1, 0.7, 0.4, 0.25, 0.25, 0.25]
+    weather_mult:
+      hot: 1.1
+      cold: 0.85
+
+# Fraction of each COICOP division spent in this category.
+# Divisions not listed (04 housing, 10 education) are not shop visits.
+# Within division 11 the four rows sum to 1.
+share_of_coicop:
+  groceries: {"01": 0.9, "02": 0.4}
+  cafe: {"11": 0.2}
+  restaurant: {"11": 0.45}
+  bar: {"11": 0.15, "02": 0.3}
+  clothing: {"03": 0.85}
+  home: {"05": 0.8}
+  pharmacy: {"06": 0.4}
+  vehicles: {"07": 0.7}
+  electronics: {"08": 0.5, "09": 0.15}
+  leisure: {"09": 0.35}
+  hobby: {"09": 0.25}
+  personal_care: {"12": 0.45}
+  hotel: {"11": 0.2}
+
+# Citywide customers this hour. Dividing by 16 spreads a day's spend
+# across a long opening day; hour_profile then shapes the hours.
+demand_customers_per_hour_expr: "city.population * reality.consumption_pc_ppp_per_day * share * hour_profile * weather_factor / 16.0 / category.base_ticket"
+
+# Relative draw versus other businesses of the same category.
+attractiveness_expr: "pow(business.quality, 1.5) / pow(business.price_mult, 2.0) * exp(-business.distance_m / 800.0) * (1.0 + 0.3 * business.regular_share)"
+
+# Full quality needs about one staff member per 6 customers an hour
+# (capacity / 6). The example divisor of 20 made a small café fully
+# staffed by a single person, so understaffing never showed up.
+# business.capacity is the hourly customer capacity (area_m2 * capacity_per_m2_per_hour).
+quality_expr: "clamp(0.25 + 0.55 * min(1.0, business.staff / max(1.0, business.capacity / 6.0)) + 0.20 * plot.condition, 0.0, 1.0)"
+
+# NPC supply = demand * (1 + slack) - player capacity, and NPC places
+# run at npc_quality when attractiveness is scored.
+npc_filler:
+  slack: 0.10
+  npc_quality: 0.5
+
+# First match wins. key is an i18n key.
+hints:
+  - key: biz.hint.full_add_staff
+    when_expr: "business.capacity > 0.0 && business.staff < 3.0"

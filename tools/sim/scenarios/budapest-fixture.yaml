@@ -1,0 +1,52 @@
+# Short run used to exercise every archetype without a half-hour wall clock.
+# Two bots of each archetype. Same acceleration and bounds as budapest-200.
+name: budapest-fixture
+city_id: 37244
+city_name: Budapest
+country: HU
+tz: Europe/Budapest
+center: [19.040236, 47.497912]
+bots: 14
+days: 16
+tick_acceleration: 1800
+seed: 23
+locale: en
+starter_grant_centi: 120000
+grace_days: 30
+fire_sale_days: 90
+sim_bounds:
+  max_supply_drift_per_day: 0.03
+  max_npc_share_drop_per_day: 0.05
+rate_limits:
+  mutate_per_s: 2
+  mutate_burst: 10
+  read_per_s: 30
+archetypes:
+  drifter:
+    share: 0.14285714285714285
+    professions: [cleaner, barista]
+    hobbies: [nature]
+  renter:
+    share: 0.14285714285714285
+    professions: [barista, nurse]
+    hobbies: [food, reading]
+  landlord:
+    share: 0.14285714285714285
+    professions: [accountant, clerk]
+    hobbies: [reading]
+  shopkeeper:
+    share: 0.14285714285714285
+    professions: [shop_assistant, cook]
+    hobbies: [food]
+  flipper:
+    share: 0.14285714285714285
+    professions: [lawyer, banker]
+    hobbies: [shopping]
+  politician:
+    share: 0.14285714285714285
+    professions: [lawyer, teacher]
+    hobbies: [culture]
+  absent:
+    share: 0.14285714285714285
+    professions: [cashier, driver]
+    hobbies: [sport]

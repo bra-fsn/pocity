@@ -1,0 +1,91 @@
+# Economy. Amounts are coins (1 coin = 1 PPP international dollar).
+# The loader turns them into centi-coins. See config/README.md and config/BALANCE.md.
+version: 1
+
+# One month of food plus rent for a 40 m² flat in the HU snapshot is about
+# 38 coins/day, so 1200 coins is about 31 days (4.5 weeks). BALANCE.md.
+starter_grant: 1200
+
+# Coins per m² of floor area before kind, condition and damage.
+# 0.08 is calibrated so Budapest (gdp_pc_ppp 45200, population 1.686e6,
+# price_index 1) lands near 3645 coins/m². The location term is about 1
+# for a large city and about 0.74 for a town of 10,000. BALANCE.md.
+plot_value_per_m2_expr: "reality.gdp_pc_ppp * 0.08 * (0.7 + 0.3 * city.size_factor / 5.0) * city.price_index"
+
+# plot_value_per_m2 and kind_mult are bound by the caller (kind_mult is the
+# scalar for plot.kind from the map below).
+plot_value_expr: "plot_value_per_m2 * plot.area_m2 * max(1.0, plot.levels) * kind_mult * (0.5 + 0.5 * plot.condition) * (1.0 - 0.8 * plot.damage) * (1.0 + 0.1 * plot.floors_added)"
+
+# Civic plots are not for sale. Commercial is above residential because
+# the ground floor can take a business.
+kind_mult:
+  residential: 1.0
+  commercial: 1.4
+  mixed: 1.25
+  civic: 0.0
+  industrial: 0.6
+  other: 0.8
+
+# Gross annual rent / value. Daily rent = value * yield / 365.
+# 5.5% is a mid-range European residential gross yield.
+rent_yield_per_year: 0.055
+
+# NPC market spread. Quick resale is the anti-flip window.
+npc_market:
+  sell_at: 1.0
+  buy_back_at: 0.85
+  quick_resale_days: 30
+  quick_resale_buy_back_at: 0.75
+
+# Player asks must sit within ± this fraction of computed value.
+p2p_band: 0.5
+
+# Share of a player-to-player sale paid to the city treasury.
+transfer_tax: 0.02
+
+# Starting city levers, until a council changes them.
+default_taxes:
+  property_rate_per_year: 0.006
+  sales_rate: 0.08
+
+# Burned each day: value * this / 365.
+upkeep_per_year_of_value: 0.01
+
+# Condition points lost per local day when nobody repairs. 0.0015 is
+# about 0.55 per year, so an unrepaired building is rough inside a year.
+condition_decay_per_day: 0.0015
+
+bankruptcy:
+  grace_days: 30
+  fire_sale_ratio: 0.4
+  reset_after_days: 90
+  fresh_start_cooldown_days: 90
+
+# Shares of NPC-owned plots. Must sum to 1.
+npc_owner_shares:
+  resident: 0.6
+  company: 0.3
+  municipality: 0.1
+
+# Building style preset ids. The client maps each id to a palette.
+styles:
+  - classic
+  - pastel
+  - modern
+  - brick
+  - timber
+  - mediterranean
+
+upgrade:
+  # Repair-to-full cost, as a share of current value.
+  condition_cost_ratio: 0.3
+  # Each added floor costs this times one floor of value.
+  floor_cost_mult: 1.2
+  default_floor_cap: 3
+
+auction:
+  # Minimum raise over the current bid.
+  min_increment_ratio: 0.01
+  min_increment_coins: 1.0
+  # A fire-sale auction with no bids runs this many days, then demolish.
+  fire_sale_days: 90

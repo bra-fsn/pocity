@@ -1,0 +1,63 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "mortgage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ltv": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "apr_expr": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".+"
+        },
+        "term_days": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 20000
+        },
+        "default_after_missed_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        }
+      },
+      "required": [
+        "ltv",
+        "apr_expr",
+        "term_days",
+        "default_after_missed_days"
+      ]
+    },
+    "deposit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "apr_expr": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".+"
+        }
+      },
+      "required": [
+        "apr_expr"
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "mortgage",
+    "deposit"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

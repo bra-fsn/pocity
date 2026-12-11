@@ -1,0 +1,142 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "decay_per_hour": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "food": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "rest": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "fun": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20
+        }
+      },
+      "required": [
+        "food",
+        "rest",
+        "fun"
+      ]
+    },
+    "sleep": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hours": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 23
+          }
+        },
+        "rest_per_hour": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "owner": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 40
+            },
+            "renter": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 40
+            },
+            "homeless": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 40
+            }
+          },
+          "required": [
+            "owner",
+            "renter",
+            "homeless"
+          ]
+        }
+      },
+      "required": [
+        "hours",
+        "rest_per_hour"
+      ]
+    },
+    "productivity_expr": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".+"
+    },
+    "mood_rules": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mood": {
+            "type": "string",
+            "enum": [
+              "hungry",
+              "tired",
+              "bored",
+              "grumpy",
+              "happy",
+              "content"
+            ]
+          },
+          "when_expr": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": ".+"
+          }
+        },
+        "required": [
+          "mood",
+          "when_expr"
+        ]
+      }
+    },
+    "soup_kitchen": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "food_restore": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "food_restore"
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "decay_per_hour",
+    "sleep",
+    "productivity_expr",
+    "mood_rules",
+    "soup_kitchen"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

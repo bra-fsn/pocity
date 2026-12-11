@@ -1,0 +1,33 @@
+[
+  {"page": 1, "pages": 1, "per_page": 500, "total": 4},
+  [
+    {
+      "id": "HUN",
+      "iso2Code": "HU",
+      "name": "Hungary",
+      "region": {"id": "ECS", "value": "Europe & Central Asia"},
+      "incomeLevel": {"id": "HIC", "value": "High income"}
+    },
+    {
+      "id": "WLD",
+      "iso2Code": "1W",
+      "name": "World",
+      "region": {"id": "NA", "value": "Aggregates"},
+      "incomeLevel": {"id": "NA", "value": "Aggregates"}
+    },
+    {
+      "id": "AFE",
+      "iso2Code": "ZH",
+      "name": "Africa Eastern and Southern",
+      "region": {"id": "NA", "value": "Aggregates"},
+      "incomeLevel": {"id": "NA", "value": "Aggregates"}
+    },
+    {
+      "id": "NGA",
+      "iso2Code": "NG",
+      "name": "Nigeria",
+      "region": {"id": "SSF", "value": "Sub-Saharan Africa"},
+      "incomeLevel": {"id": "LMC", "value": "Lower middle income"}
+    }
+  ]
+]

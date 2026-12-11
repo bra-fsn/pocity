@@ -1,0 +1,44 @@
+version: 1
+display:
+  pattern: [adj, noun]
+business:
+  pattern: [adj, noun, category]
+words:
+  en:
+    adj:
+      sunny: Sunny
+    noun:
+      river: River
+    category:
+      groceries: Market
+      cafe: Cafe
+      restaurant: Kitchen
+      bar: Bar
+      clothing: Cloth
+      home: Home
+      pharmacy: Pharmacy
+      vehicles: Motors
+      electronics: Circuit
+      leisure: Play
+      hobby: Hobby
+      personal_care: Studio
+      hotel: Inn
+  hu:
+    adj:
+      sunny: Napos
+    noun:
+      river: Folyó
+    category:
+      groceries: Piac
+      cafe: Kávézó
+      restaurant: Konyha
+      bar: Bár
+      clothing: Ruha
+      home: Otthon
+      pharmacy: Gyógyszertár
+      vehicles: Motor
+      electronics: Áramkör
+      leisure: Játék
+      hobby: Hobbi
+      personal_care: Stúdió
+      hotel: Fogadó

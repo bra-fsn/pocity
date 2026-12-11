@@ -1,0 +1,4 @@
+ref_area,source,indicator,sex,time,obs_value,obs_status,note_indicator,note_source
+HUN,x,EAR_EMTA_SEX_NB,SEX_T,2023,100,,
+HUN,x,EAR_EMTA_SEX_NB,SEX_F,2024,999,,
+HUN,x,EAR_EMTA_SEX_NB,SEX_T,2024,110,,

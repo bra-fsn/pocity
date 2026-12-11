@@ -1,0 +1,93 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "radius_km": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "earthquake": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "flood": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "fire": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "storm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "volcano": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "drought": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 500
+        }
+      },
+      "required": [
+        "earthquake",
+        "flood",
+        "fire",
+        "storm",
+        "volcano",
+        "drought"
+      ]
+    },
+    "damage_probability_expr": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".+"
+    },
+    "damage_amount_expr": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".+"
+    },
+    "insurance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "premium_per_year_expr": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".+"
+        },
+        "repair_cost_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        }
+      },
+      "required": [
+        "premium_per_year_expr",
+        "repair_cost_ratio"
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "radius_km",
+    "damage_probability_expr",
+    "damage_amount_expr",
+    "insurance"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

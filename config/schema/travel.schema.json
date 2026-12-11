@@ -1,0 +1,144 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "speedup": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 200
+    },
+    "modes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "walk": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kmh": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 2000
+            },
+            "fare_base": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "fare_per_km": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "kmh",
+            "fare_base",
+            "fare_per_km"
+          ]
+        },
+        "bus": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kmh": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 2000
+            },
+            "fare_base": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "fare_per_km": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "kmh",
+            "fare_base",
+            "fare_per_km"
+          ]
+        },
+        "train": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kmh": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 2000
+            },
+            "fare_base": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "fare_per_km": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "kmh",
+            "fare_base",
+            "fare_per_km"
+          ]
+        },
+        "flight": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kmh": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 2000
+            },
+            "fare_base": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "fare_per_km": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "min_km": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 20000
+            }
+          },
+          "required": [
+            "kmh",
+            "fare_base",
+            "fare_per_km",
+            "min_km"
+          ]
+        }
+      },
+      "required": [
+        "walk",
+        "bus",
+        "train",
+        "flight"
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "speedup",
+    "modes"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -1,0 +1,21 @@
+version: 1
+decay_per_hour: { food: 4.0, rest: 2.5, fun: 2.0 }
+sleep:
+  hours: [23, 7]
+  rest_per_hour: { owner: 12.0, renter: 12.0, homeless: 6.0 }
+productivity_expr: "0.4 + 0.6 * (avatar.needs.food * 0.4 + avatar.needs.rest * 0.4 + avatar.needs.fun * 0.2) / 100.0"
+mood_rules:
+  - mood: hungry
+    when_expr: "avatar.needs.food < 25.0"
+  - mood: tired
+    when_expr: "avatar.needs.rest < 25.0"
+  - mood: bored
+    when_expr: "avatar.needs.fun < 25.0"
+  - mood: grumpy
+    when_expr: "(avatar.needs.food < 40.0 ? 1.0 : 0.0) + (avatar.needs.rest < 40.0 ? 1.0 : 0.0) + (avatar.needs.fun < 40.0 ? 1.0 : 0.0) >= 2.0"
+  - mood: happy
+    when_expr: "min(avatar.needs.food, min(avatar.needs.rest, avatar.needs.fun)) > 70.0"
+  - mood: content
+    when_expr: "true"
+soup_kitchen:
+  food_restore: 25.0

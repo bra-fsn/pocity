@@ -1,0 +1,4 @@
+psycopg[binary]==3.3.10
+numpy==2.5.5
+pillow==13.0.0
+PyYAML==6.0.4

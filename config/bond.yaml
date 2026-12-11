@@ -1,0 +1,80 @@
+# Bond: familiarity, passport stamps, friendships, daily choices.
+version: 1
+
+# Visit counts at which familiarity steps up: new → known → regular → favourite.
+familiarity_thresholds:
+  known: 3
+  regular: 10
+  favourite: 25
+
+# Applied on top of the visit price once the place is a regular.
+regular_perks:
+  price_mult: 0.95
+  fun_bonus: 5.0
+
+choices:
+  options: 3
+  # Local hours at which the morning (lunch) and evening choices are offered.
+  morning_hour: 7
+  evening_hour: 17
+  # Need points added when the avatar picks an option, before the visit.
+  boost:
+    food: 10.0
+    fun: 10.0
+  # How far the matching trait moves toward 1 after a choice that fits it.
+  trait_step: 0.05
+
+passport:
+  stamps:
+    - groceries
+    - cafe
+    - restaurant
+    - bar
+    - clothing
+    - home
+    - pharmacy
+    - vehicles
+    - electronics
+    - leisure
+    - hobby
+    - personal_care
+    - hotel
+    - park
+    - museum
+    - library
+    - place_of_worship
+    - viewpoint
+  # Coins minted once, when every stamp in a city is collected.
+  city_complete_reward: 500
+
+friendship:
+  # Avatars within this many metres of each other at the same place can meet.
+  meet_radius_m: 30.0
+  # Meeting counts for the two friendship steps.
+  levels: [3, 10]
+
+nudges_per_day: 3
+
+# Metres. A nudge can point further than the evening choice, which can
+# point further than the routine's ordinary search.
+nudge_radius_m: 5000.0
+choice_radius_m: 2000.0
+visit_radius_m: 1500.0
+
+max_hobbies: 3
+
+# daily_budget defaults to this share of (hourly wage × 8), and cannot
+# be set above max_share_of_wage of that day's wage.
+budget:
+  default_share_of_wage: 0.15
+  max_share_of_wage: 0.5
+
+# Category → trait that a visit nudges. Missing categories have no affinity.
+trait_affinity:
+  cafe: social
+  restaurant: foodie
+  bar: night_owl
+  leisure: sporty
+  hobby: bookworm
+  hotel: explorer
+  groceries: homebody

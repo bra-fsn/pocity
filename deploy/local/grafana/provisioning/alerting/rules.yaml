@@ -1,0 +1,176 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: terrastead
+    folder: Terrastead
+    interval: 1m
+    rules:
+      - uid: tick-job-failed
+        title: Tick job failed
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: mimir
+            model:
+              editorMode: code
+              expr: terra_tick_jobs_failed
+              instant: true
+              refId: A
+          - refId: C
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: C
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: A tick job is failed.
+        labels:
+          severity: warning
+      - uid: tick-lag
+        title: Tick lag over two game hours
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: mimir
+            model:
+              editorMode: code
+              expr: terra_tick_lag_game_hours
+              instant: true
+              refId: A
+          - refId: C
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: C
+              conditions:
+                - evaluator: { type: gt, params: [2] }
+        noDataState: OK
+        execErrState: OK
+        for: 10m
+        annotations:
+          summary: Tick lag is above two game hours.
+        labels:
+          severity: warning
+      - uid: api-5xx
+        title: API 5xx rate over 1 percent
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: mimir
+            model:
+              editorMode: code
+              expr: sum(rate(terra_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(terra_http_requests_total[5m])), 1e-9)
+              instant: true
+              refId: A
+          - refId: C
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: C
+              conditions:
+                - evaluator: { type: gt, params: [0.01] }
+        noDataState: OK
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: API 5xx rate is above 1 percent.
+        labels:
+          severity: warning
+      - uid: coin-supply-drift
+        title: Coin supply drift over the daily bound
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: mimir
+            model:
+              editorMode: code
+              expr: terra_coin_supply_drift_over_bound
+              instant: true
+              refId: A
+          - refId: C
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: C
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: OK
+        for: 15m
+        annotations:
+          summary: Coin supply moved more than features.sim_bounds allows for a day.
+        labels:
+          severity: warning
+      - uid: weather-stale
+        title: Weather manifest older than 12 hours
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: mimir
+            model:
+              editorMode: code
+              expr: terra_weather_manifest_age_seconds
+              instant: true
+              refId: A
+          - refId: C
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: C
+              conditions:
+                - evaluator: { type: gt, params: [43200] }
+        noDataState: OK
+        execErrState: OK
+        for: 15m
+        annotations:
+          summary: wx/latest.json is older than 12 hours.
+        labels:
+          severity: warning
+      - uid: reality-stale
+        title: Reality fetch failing for two days
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: mimir
+            model:
+              editorMode: code
+              expr: terra_reality_snapshot_age_seconds
+              instant: true
+              refId: A
+          - refId: C
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: C
+              conditions:
+                - evaluator: { type: gt, params: [172800] }
+        noDataState: Alerting
+        execErrState: OK
+        for: 1h
+        annotations:
+          summary: The newest reality snapshot is older than two days.
+        labels:
+          severity: warning

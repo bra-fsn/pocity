@@ -1,0 +1,30 @@
+{
+  "uid": "admin-logs",
+  "title": "Logs",
+  "schemaVersion": 39,
+  "timezone": "utc",
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "type": "textbox",
+        "query": ".+",
+        "current": { "text": ".+", "value": ".+" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "logs",
+      "title": "Service logs",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 16, "w": 24, "x": 0, "y": 0 },
+      "targets": [{
+        "expr": "{service=~\"$service\"}",
+        "refId": "A"
+      }]
+    }
+  ]
+}

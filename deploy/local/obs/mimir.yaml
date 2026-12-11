@@ -1,0 +1,96 @@
+# Run with -config.expand-env=true: ${VAR:default} comes from the environment.
+# Monolithic Mimir. Blocks, ruler, and alertmanager each need their own
+# prefix: Mimir refuses to store them under one path. Blocks use `mimir`,
+# so objects land under mimir/. Local directories are a cache and WAL.
+# Block ranges are short so a local stack writes S3 objects within minutes.
+# Production should use the default two-hour block range.
+
+target: all
+multitenancy_enabled: false
+
+server:
+  http_listen_port: 8080
+  grpc_listen_port: 9095
+  log_level: info
+
+common:
+  storage:
+    backend: s3
+    s3:
+      endpoint: ${OBS_S3_HOST:floci:4566}
+      region: ${S3_REGION:eu-central-1}
+      access_key_id: ${S3_ACCESS_KEY_ID:test}
+      secret_access_key: ${S3_SECRET_ACCESS_KEY:test}
+      insecure: ${OBS_S3_INSECURE:true}
+      bucket_name: ${OBS_BUCKET:terra-obs}
+      bucket_lookup_type: path
+
+blocks_storage:
+  backend: s3
+  storage_prefix: mimir
+  tsdb:
+    dir: /data/mimir/tsdb
+    block_ranges_period: [5m]
+    ship_interval: 1m
+    retention_period: 6h
+  bucket_store:
+    sync_dir: /data/mimir/sync
+
+compactor:
+  data_dir: /data/mimir/compactor
+  compaction_interval: 1m
+  cleanup_interval: 5m
+  sharding_ring:
+    kvstore:
+      store: inmemory
+    instance_addr: 127.0.0.1
+
+distributor:
+  ring:
+    kvstore:
+      store: inmemory
+    instance_addr: 127.0.0.1
+
+ingester:
+  ring:
+    kvstore:
+      store: inmemory
+    instance_addr: 127.0.0.1
+    replication_factor: 1
+    unregister_on_shutdown: true
+    final_sleep: 0s
+
+store_gateway:
+  sharding_ring:
+    replication_factor: 1
+    kvstore:
+      store: inmemory
+    instance_addr: 127.0.0.1
+
+ruler:
+  ring:
+    kvstore:
+      store: inmemory
+    instance_addr: 127.0.0.1
+
+ruler_storage:
+  backend: s3
+  storage_prefix: mimirruler
+
+alertmanager:
+  sharding_ring:
+    replication_factor: 1
+    kvstore:
+      store: inmemory
+    instance_addr: 127.0.0.1
+
+alertmanager_storage:
+  backend: s3
+  storage_prefix: mimiralert
+
+limits:
+  compactor_blocks_retention_period: 9600h
+  max_global_series_per_user: 1500000
+  ingestion_rate: 100000
+  ingestion_burst_size: 1000000
+  out_of_order_time_window: 1h

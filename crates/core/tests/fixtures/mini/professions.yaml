@@ -1,0 +1,25 @@
+version: 1
+seniority:
+  junior: { mult: 0.8, hours: 0 }
+  regular: { mult: 1.0, hours: 160 }
+  senior: { mult: 1.3, hours: 800 }
+training:
+  fee_coins_per_day: 8
+  part_time_wage_mult: 0.5
+list:
+  - id: barista
+    isco: "5131"
+    major: "5"
+    education: none
+    workplaces: [cafe]
+    training_days: 2
+  - id: programmer
+    isco: "2512"
+    major: "2"
+    education: degree
+    workplaces: [office]
+    training_days: 14
+work_hours:
+  start: 9
+  end: 17
+  days: [1, 2, 3, 4, 5]

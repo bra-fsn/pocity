@@ -1,0 +1,73 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "homeless": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "can_run_business": {
+          "type": "boolean"
+        },
+        "productivity_mult": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "can_run_business",
+        "productivity_mult"
+      ]
+    },
+    "unit_area_m2": {
+      "type": "number",
+      "minimum": 20,
+      "maximum": 200
+    },
+    "rental_band": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "max_failed_rent_days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30
+    },
+    "vacancy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "base_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5
+        },
+        "npc_tenant_fill_expr": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".+"
+        }
+      },
+      "required": [
+        "base_rate",
+        "npc_tenant_fill_expr"
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "homeless",
+    "unit_area_m2",
+    "rental_band",
+    "max_failed_rent_days",
+    "vacancy"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -1,0 +1,64 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100.1"
+license = "UNLICENSED"
+repository = "https://github.com/bra-fsn/pocity"
+
+[workspace.dependencies]
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-util = "0.7.20"
+futures = "0.3.34"
+axum = "0.8.9"
+tower = "0.5.3"
+# `compression-gzip` is the gzip half of tower-http's compression features.
+# The `cors` feature is intentionally off.
+tower-http = { version = "0.7.1", features = ["trace", "compression-gzip"] }
+http = "1.6.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+serde_yaml = "0.9.34"
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json"] }
+uuid = { version = "1.29.3", features = ["v7", "serde"] }
+chrono = { version = "0.4.46", features = ["serde"] }
+thiserror = "2.0.21"
+anyhow = "1.0.105"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["json", "env-filter"] }
+async-nats = "0.53.0"
+cel-interpreter = "0.10.0"
+blake3 = "1.8.9"
+metrics = "0.25.1"
+metrics-exporter-prometheus = "0.19.0"
+jsonwebtoken = "12.0.0"
+lettre = { version = "0.11.26", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder"] }
+object_store = { version = "0.14.2", default-features = false, features = ["aws"] }
+# reqwest 0.13 renamed the `rustls-tls` feature to `rustls`.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
+png = "0.18.1"
+geo = "0.34.0"
+rand = "0.10.5"
+rand_chacha = "0.10.0"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,41 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "us6000big1",
+      "geometry": {"type": "Point", "coordinates": [19.05, 47.5, 10.0]},
+      "properties": {
+        "mag": 6.4,
+        "place": "Hungary",
+        "time": 1796680000000,
+        "type": "earthquake",
+        "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000big1"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "us6000far",
+      "geometry": {"type": "Point", "coordinates": [130.2, -7.9, 10.0]},
+      "properties": {
+        "mag": 8.2,
+        "place": "Indonesia",
+        "time": 1796670000000,
+        "type": "earthquake",
+        "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000far"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "us6000five",
+      "geometry": {"type": "Point", "coordinates": [-177.5, -30.2, 10.0]},
+      "properties": {
+        "mag": 5.0,
+        "place": "Kermadec",
+        "time": 1796660000000,
+        "type": "earthquake",
+        "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000five"
+      }
+    }
+  ]
+}

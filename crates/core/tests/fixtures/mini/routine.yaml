@@ -1,0 +1,22 @@
+version: 1
+weekday:
+  - { from: 7, kind: breakfast }
+  - { from: 9, kind: work }
+  - { from: 23, kind: sleep }
+weekend:
+  - { from: 9, kind: breakfast }
+  - { from: 23, kind: sleep }
+hobby_places:
+  sport: [leisure]
+  reading: [library]
+  cinema: [leisure]
+  music: [bar]
+  food: [restaurant]
+  nature: [park]
+  shopping: [clothing]
+  nightlife: [bar]
+  culture: [museum]
+indoor_when_expr: "weather.precip_mm_h > 0.5 || weather.temp_c < -5.0 || weather.thunder > 0.5"
+holidays:
+  HU: ["01-01", "03-15", "12-25"]
+  default: ["01-01", "12-25"]

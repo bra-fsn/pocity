@@ -1,0 +1,217 @@
+version: 1
+price_levels:
+  budget: 0.8
+  standard: 1.0
+  premium: 1.3
+hours:
+  day: [8, 17]
+  evening: [11, 22]
+  late: [16, 2]
+staff_cap_per_m2: 0.02
+staff_wage_profession_fallback: barista
+categories:
+  groceries:
+    coicop: "01"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      shop: [supermarket]
+    omt:
+      - grocery|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  cafe:
+    coicop: "11"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      amenity: [cafe]
+    omt:
+      - cafe|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  restaurant:
+    coicop: "11"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      amenity: [restaurant]
+    omt:
+      - restaurant|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  bar:
+    coicop: "02"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      amenity: [bar]
+    omt:
+      - bar|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  clothing:
+    coicop: "03"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      shop: [clothes]
+    omt:
+      - shop|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  home:
+    coicop: "05"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      shop: [furniture]
+    omt:
+      - shop|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  pharmacy:
+    coicop: "06"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      amenity: [pharmacy]
+    omt:
+      - pharmacy|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  vehicles:
+    coicop: "07"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      shop: [car]
+    omt:
+      - shop|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  electronics:
+    coicop: "08"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      shop: [electronics]
+    omt:
+      - shop|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  leisure:
+    coicop: "09"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      leisure: [sports_centre]
+    omt:
+      - stadium|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  hobby:
+    coicop: "09"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      shop: [books]
+    omt:
+      - shop|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  personal_care:
+    coicop: "12"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      shop: [hairdresser]
+    omt:
+      - shop|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+  hotel:
+    coicop: "11"
+    need:
+      food: 10.0
+      fun: 5.0
+    base_ticket: 8.0
+    stock_ratio: 0.3
+    capacity_per_m2_per_hour: 0.05
+    osm:
+      tourism: [hotel]
+    omt:
+      - hotel|*
+    hour_profile: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+demand_customers_per_hour_expr: "city.members * share * hour_profile * weather_factor"
+attractiveness_expr: "business.condition"
+quality_expr: "plot.condition"
+npc_filler:
+  slack: 0.1
+  npc_quality: 0.5
+hints:
+  - key: hint.open
+    when_expr: "business.closed"
+share_of_coicop:
+  groceries:
+    "01": 0.2
+  cafe:
+    "11": 0.2
+  restaurant:
+    "11": 0.2
+  bar:
+    "02": 0.2
+  clothing:
+    "03": 0.2
+  home:
+    "05": 0.2
+  pharmacy:
+    "06": 0.2
+  vehicles:
+    "07": 0.2
+  electronics:
+    "08": 0.2
+  leisure:
+    "09": 0.2
+  hobby:
+    "09": 0.2
+  personal_care:
+    "12": 0.2
+  hotel:
+    "11": 0.2

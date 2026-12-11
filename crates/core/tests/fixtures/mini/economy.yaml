@@ -1,0 +1,42 @@
+version: 1
+starter_grant: 1000
+plot_value_per_m2_expr: "reality.gdp_pc_ppp * 0.12 * city.price_index"
+plot_value_expr: "plot_value_per_m2 * plot.area_m2 * max(1.0, plot.levels) * kind_mult"
+kind_mult:
+  residential: 1.0
+  commercial: 1.4
+  mixed: 1.25
+  civic: 0.0
+  industrial: 0.6
+  other: 0.8
+rent_yield_per_year: 0.055
+npc_market:
+  sell_at: 1.0
+  buy_back_at: 0.85
+  quick_resale_days: 30
+  quick_resale_buy_back_at: 0.75
+p2p_band: 0.5
+transfer_tax: 0.02
+default_taxes:
+  property_rate_per_year: 0.006
+  sales_rate: 0.08
+upkeep_per_year_of_value: 0.01
+condition_decay_per_day: 0.0015
+bankruptcy:
+  grace_days: 30
+  fire_sale_ratio: 0.4
+  reset_after_days: 90
+  fresh_start_cooldown_days: 90
+npc_owner_shares:
+  resident: 0.6
+  company: 0.3
+  municipality: 0.1
+styles: [classic]
+upgrade:
+  condition_cost_ratio: 0.3
+  floor_cost_mult: 1.2
+  default_floor_cap: 3
+auction:
+  min_increment_ratio: 0.01
+  min_increment_coins: 1.0
+  fire_sale_days: 90

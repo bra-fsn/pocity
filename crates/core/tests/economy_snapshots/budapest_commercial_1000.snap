@@ -1,0 +1,12 @@
+---
+source: crates/core/tests/economy_value.rs
+expression: value
+---
+buy_centi: 510293243
+p2p_high_centi: 765439864
+p2p_low_centi: 255146622
+quick_sell_back_centi: 382719932
+rent_per_day_centi: 76894
+sell_back_centi: 433749257
+transfer_tax_centi: 10205865
+value_centi: 510293243

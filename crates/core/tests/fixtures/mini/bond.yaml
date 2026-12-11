@@ -1,0 +1,25 @@
+version: 1
+familiarity_thresholds: { known: 3, regular: 10, favourite: 25 }
+regular_perks: { price_mult: 0.95, fun_bonus: 5.0 }
+choices:
+  options: 3
+  morning_hour: 7
+  evening_hour: 17
+  boost: { food: 10.0, fun: 10.0 }
+  trait_step: 0.05
+passport:
+  stamps: [cafe, museum, park, viewpoint]
+  city_complete_reward: 500
+friendship:
+  meet_radius_m: 30.0
+  levels: [3, 10]
+nudges_per_day: 3
+trait_affinity:
+  cafe: social
+nudge_radius_m: 5000.0
+choice_radius_m: 2000.0
+visit_radius_m: 1500.0
+max_hobbies: 3
+budget:
+  default_share_of_wage: 0.15
+  max_share_of_wage: 0.5

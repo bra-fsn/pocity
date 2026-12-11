@@ -1,0 +1,144 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "flags": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "banks": {
+          "type": "boolean"
+        },
+        "civic": {
+          "type": "boolean"
+        },
+        "hazards": {
+          "type": "boolean"
+        },
+        "weather_demand": {
+          "type": "boolean"
+        },
+        "friendships": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "banks",
+        "civic",
+        "hazards",
+        "weather_demand",
+        "friendships"
+      ]
+    },
+    "rate_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mutate_per_s": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "mutate_burst": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "read_per_s": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "mutate_per_s",
+        "mutate_burst",
+        "read_per_s"
+      ]
+    },
+    "sim_bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_supply_drift_per_day": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max_npc_share_drop_per_day": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "max_supply_drift_per_day",
+        "max_npc_share_drop_per_day"
+      ]
+    },
+    "featured_city": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "lon": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        }
+      },
+      "required": [
+        "name",
+        "country",
+        "lon",
+        "lat"
+      ]
+    },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "magic_links_per_hour": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "token_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        }
+      },
+      "required": [
+        "magic_links_per_hour",
+        "token_minutes"
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "flags",
+    "rate_limits",
+    "sim_bounds",
+    "auth"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

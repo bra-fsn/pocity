@@ -1,0 +1,597 @@
+name: terrastead
+
+# Profiles:
+#   (default)  postgres, nats, nats-init, floci, s3-init, mailpit, edge
+#   init       migrate, config-publish, geoip
+#   world      registry-import, mapbuild
+#   app        api, tick, rt, snapshot, admin
+#   data       weather, reality
+#   obs        alloy, mimir, loki, nats-exporter, postgres-exporter, grafana
+#   search     photon
+#   sim        sim
+
+x-app-depends: &app-depends
+  postgres:
+    condition: service_healthy
+    required: false
+  nats:
+    condition: service_healthy
+    required: false
+  floci:
+    condition: service_healthy
+    required: false
+    restart: true
+  # Buckets exist (re-created if Floci lost them) before an app starts, and a
+  # re-run of s3-init restarts the app.
+  s3-init:
+    condition: service_completed_successfully
+    required: false
+    restart: true
+
+# Per-service environment: each container gets only the variables it uses
+# (no blanket env_file: .env). Shared blocks below are merged with `<<:`.
+x-s3: &s3-env
+  S3_ENDPOINT: ${S3_ENDPOINT:-http://floci:4566}
+  S3_REGION: ${S3_REGION:-eu-central-1}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-test}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-test}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+  S3_BUCKET_WORLD: ${S3_BUCKET_WORLD:-terra-world}
+  S3_BUCKET_PRIVATE: ${S3_BUCKET_PRIVATE:-terra-private}
+
+x-rust-env: &rust-env
+  RUST_LOG: ${RUST_LOG:-info}
+  TERRA_DEV: ${TERRA_DEV:-}
+
+x-clock: &clock-env
+  TICK_ACCELERATION: ${TICK_ACCELERATION:-1}
+  TICK_EPOCH: ${TICK_EPOCH:-2026-01-01T00:00:00Z}
+
+# The edge has a fixed address so the services behind it can name it as the
+# only peer whose X-Real-IP / X-Forwarded-For / X-Admin-User they believe.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${NET_SUBNET:-172.30.0.0/24}
+          gateway: ${NET_GATEWAY:-172.30.0.1}
+
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-terra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-terra}
+      TERRA_MIGRATE_PASSWORD: ${TERRA_MIGRATE_PASSWORD:?set TERRA_MIGRATE_PASSWORD in .env}
+      TERRA_APP_PASSWORD: ${TERRA_APP_PASSWORD:?set TERRA_APP_PASSWORD in .env}
+      TERRA_REGISTRY_PASSWORD: ${TERRA_REGISTRY_PASSWORD:?set TERRA_REGISTRY_PASSWORD in .env}
+      TERRA_REALITY_PASSWORD: ${TERRA_REALITY_PASSWORD:?set TERRA_REALITY_PASSWORD in .env}
+      TERRA_RO_PASSWORD: ${TERRA_RO_PASSWORD:?set TERRA_RO_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/local/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  nats:
+    image: nats:2.10.29-alpine
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes:
+      - natsdata:/data
+    ports:
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  nats-init:
+    image: natsio/nats-box:0.14.5
+    environment:
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+    volumes:
+      - ./deploy/local/nats/init.sh:/init.sh:ro
+    command: ["/bin/sh", "/init.sh"]
+    depends_on:
+      nats:
+        condition: service_healthy
+    restart: "no"
+
+  floci:
+    image: floci/floci:2.6.0
+    environment:
+      FLOCI_HOSTNAME: floci
+      # Default mode is `memory`: objects are lost whenever the container is
+      # recreated, whatever is mounted. `persistent` writes every change to
+      # FLOCI_STORAGE_PERSISTENT_PATH (/app/data, the s3data volume).
+      FLOCI_STORAGE_MODE: persistent
+    volumes:
+      - s3data:/app/data
+    ports:
+      - "127.0.0.1:4566:4566"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  s3-init:
+    image: amazon/aws-cli:2.43.7
+    environment:
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://floci:4566}
+      S3_BUCKET_WORLD: ${S3_BUCKET_WORLD:-terra-world}
+      S3_BUCKET_PRIVATE: ${S3_BUCKET_PRIVATE:-terra-private}
+      OBS_BUCKET: ${OBS_BUCKET:-terra-obs}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-test}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-test}
+      AWS_DEFAULT_REGION: ${S3_REGION:-eu-central-1}
+    volumes:
+      - ./deploy/local/s3/init.sh:/init/s3-init.sh:ro
+    entrypoint: ["/bin/bash", "/init/s3-init.sh"]
+    depends_on:
+      floci:
+        condition: service_healthy
+        # Floci recreated or restarted by compose: run the idempotent init again.
+        restart: true
+    restart: "no"
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  edge:
+    build:
+      context: .
+      dockerfile: deploy/docker/edge.Dockerfile
+    ports:
+      # Loopback only: a `make up` with the dev .env must not expose the game
+      # (dev JWT secret, test S3 credentials) to the LAN.
+      - "127.0.0.1:${PORT:-8091}:80"
+    environment:
+      NGINX_RESOLVER: ${NGINX_RESOLVER:-127.0.0.11}
+      API_UPSTREAM: ${API_UPSTREAM:-api:8080}
+      RT_UPSTREAM: ${RT_UPSTREAM:-rt:8081}
+      ADMIN_UPSTREAM: ${ADMIN_UPSTREAM:-admin:8082}
+      GRAFANA_UPSTREAM: ${GRAFANA_UPSTREAM:-grafana:3000}
+      S3_UPSTREAM: ${S3_UPSTREAM:-floci:4566}
+      S3_BUCKET_WORLD: ${S3_BUCKET_WORLD:-terra-world}
+      BUSINESS_HOST: ${BUSINESS_HOST:-business.invalid}
+    networks:
+      default:
+        ipv4_address: ${EDGE_IP:-172.30.0.10}
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+      - edgecache:/var/cache/nginx
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  migrate:
+    profiles: ["init"]
+    build:
+      context: deploy/docker
+      dockerfile: migrate.Dockerfile
+    environment:
+      DATABASE_URL: ${DATABASE_URL_MIGRATE:?set DATABASE_URL_MIGRATE in .env}
+    volumes:
+      - ./db:/db:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  config-publish:
+    profiles: ["init"]
+    build:
+      context: .
+      dockerfile: deploy/docker/rust.Dockerfile
+      args:
+        BIN: configctl
+    environment:
+      <<: [*s3-env, *rust-env]
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+    volumes:
+      - ./config:/config:ro
+    command: ["publish", "/config"]
+    depends_on:
+      nats:
+        condition: service_healthy
+    restart: "no"
+
+  # DB-IP City Lite (CC BY 4.0) for GET /geo. Monthly file; the script skips a
+  # file younger than 35 days and exits 0 when offline.
+  geoip:
+    profiles: ["init"]
+    image: alpine:3.21
+    entrypoint: ["/bin/sh", "/geoip-fetch.sh"]
+    volumes:
+      - geoipdata:/geoip
+      - ./deploy/docker/geoip-fetch.sh:/geoip-fetch.sh:ro
+    restart: "no"
+
+  registry-import:
+    profiles: ["world"]
+    build:
+      context: ./services/registry
+    environment:
+      DATABASE_URL: ${DATABASE_URL_REGISTRY:?set DATABASE_URL_REGISTRY in .env}
+      OSM_EXTRACT_URL: ${OSM_EXTRACT_URL:?set OSM_EXTRACT_URL in .env}
+      OSM_EXTRACT_NAME: ${OSM_EXTRACT_NAME:?set OSM_EXTRACT_NAME in .env}
+    volumes:
+      - osmcache:/cache
+      - tilecache:/tilecache
+      - ./config:/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  mapbuild:
+    profiles: ["world"]
+    build:
+      context: ./services/mapbuild
+    environment:
+      <<: *s3-env
+      OSM_EXTRACT_URL: ${OSM_EXTRACT_URL:?set OSM_EXTRACT_URL in .env}
+      OSM_EXTRACT_NAME: ${OSM_EXTRACT_NAME:?set OSM_EXTRACT_NAME in .env}
+      MAPBUILD_LANGUAGES: ${MAPBUILD_LANGUAGES:-en,hu,de,es,fr,pt,ja}
+      PLANETILER_ARGS: ${PLANETILER_ARGS:-}
+    volumes:
+      - osmcache:/cache
+      - tilecache:/tilecache
+    depends_on:
+      floci:
+        condition: service_healthy
+      s3-init:
+        condition: service_completed_successfully
+    restart: "no"
+
+  api:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: deploy/docker/rust.Dockerfile
+      args:
+        BIN: terra-api
+    environment:
+      <<: [*s3-env, *rust-env, *clock-env]
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8091}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_TLS: ${SMTP_TLS:-off}
+      SMTP_FROM: ${SMTP_FROM:-noreply@terrastead.local}
+      # Both set turn on SMTP authentication (Mailpit needs neither).
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      # `Domain` of the session cookie. Empty: host-only cookie.
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      # Business portal URL for the public config. Empty: the api's /business/.
+      BUSINESS_URL: ${BUSINESS_URL:-/business/}
+      GEOCODER_URL: ${GEOCODER_URL:-http://photon:2322}
+      # Only the edge (fixed address) is believed for X-Real-IP.
+      API_TRUSTED_PROXIES: ${API_TRUSTED_PROXIES:-172.30.0.10/32}
+      GEOIP_DB: ${GEOIP_DB:-/geoip/dbip-city-lite.mmdb}
+    volumes:
+      - geoipdata:/geoip:ro
+    expose:
+      - "8080"
+      - "9100"
+    depends_on: *app-depends
+    restart: unless-stopped
+
+  tick:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: deploy/docker/rust.Dockerfile
+      args:
+        BIN: terra-tick
+    environment:
+      <<: [*s3-env, *rust-env, *clock-env]
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+      TICK_WORKER_CONCURRENCY: ${TICK_WORKER_CONCURRENCY:-4}
+    command: ["--role", "all"]
+    expose:
+      - "9100"
+    depends_on: *app-depends
+    restart: unless-stopped
+
+  rt:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: deploy/docker/rust.Dockerfile
+      args:
+        BIN: terra-rt
+    environment:
+      <<: *rust-env
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      RT_TRUSTED_PROXIES: ${RT_TRUSTED_PROXIES:-172.30.0.10/32}
+    expose:
+      - "8081"
+      - "9100"
+    depends_on: *app-depends
+    restart: unless-stopped
+
+  snapshot:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: deploy/docker/rust.Dockerfile
+      args:
+        BIN: terra-snapshot
+    environment:
+      <<: [*s3-env, *rust-env]
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+    expose:
+      - "9100"
+    depends_on: *app-depends
+    restart: unless-stopped
+
+  admin:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: deploy/docker/rust.Dockerfile
+      args:
+        BIN: terra-admin
+    environment:
+      <<: [*s3-env, *rust-env, *clock-env]
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+      ADMIN_TRUSTED_PROXIES: ${ADMIN_TRUSTED_PROXIES:-172.30.0.10/32}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ADMIN_USERS: ${ADMIN_USERS:-}
+      ADMIN_IP_ALLOWLIST: ${ADMIN_IP_ALLOWLIST:-}
+      ALERT_INTERNAL_TOKEN: ${ALERT_INTERNAL_TOKEN:-}
+    expose:
+      - "8082"
+      - "9100"
+    depends_on: *app-depends
+    restart: unless-stopped
+
+  weather:
+    profiles: ["data"]
+    build:
+      context: ./services/weather
+    environment:
+      <<: *s3-env
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+      WX_OUTPUT: ${WX_OUTPUT:-s3}
+    depends_on:
+      floci:
+        condition: service_healthy
+        required: false
+        restart: true
+      s3-init:
+        condition: service_completed_successfully
+        required: false
+        restart: true
+    restart: unless-stopped
+
+  reality:
+    profiles: ["data"]
+    build:
+      context: ./services/reality
+    environment:
+      <<: *s3-env
+      DATABASE_URL: ${DATABASE_URL_REALITY:?set DATABASE_URL_REALITY in .env}
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
+      REALITY_COUNTRIES: ${REALITY_COUNTRIES:-}
+      HAZARD_RADIUS_EARTHQUAKE_KM: ${HAZARD_RADIUS_EARTHQUAKE_KM:-60}
+      FIRMS_MAP_KEY: ${FIRMS_MAP_KEY:-}
+    command: ["loop"]
+    depends_on: *app-depends
+    restart: unless-stopped
+
+  # Obs configs under deploy/local/obs/ and Grafana provisioning are T25's.
+  # These services only mount those paths. They do not start until the files exist.
+  alloy:
+    profiles: ["obs"]
+    image: grafana/alloy:v1.22.1
+    # No Docker socket and no root: Alloy talks to a read-only socket proxy.
+    environment:
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-terrastead}
+    command:
+      - run
+      - /etc/alloy/alloy.river
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=0.0.0.0:12345
+    volumes:
+      - ./deploy/local/obs/alloy.river:/etc/alloy/alloy.river:ro
+    depends_on:
+      dockerproxy:
+        condition: service_started
+    restart: unless-stopped
+
+  # Read-only view of the Docker API for Alloy: container list/inspect and
+  # logs. Everything else (exec, create, images, ...) answers 403.
+  dockerproxy:
+    profiles: ["obs"]
+    image: tecnativa/docker-socket-proxy:0.3.0
+    environment:
+      CONTAINERS: "1"
+      POST: "0"
+      INFO: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    expose:
+      - "2375"
+    restart: unless-stopped
+
+  mimir:
+    profiles: ["obs"]
+    image: grafana/mimir:3.2.7
+    command:
+      - "-config.file=/etc/mimir/mimir.yaml"
+      - "-target=all"
+      - "-config.expand-env=true"
+    environment: &obs-s3
+      OBS_S3_HOST: ${OBS_S3_HOST:-floci:4566}
+      OBS_S3_INSECURE: ${OBS_S3_INSECURE:-true}
+      OBS_BUCKET: ${OBS_BUCKET:-terra-obs}
+      S3_REGION: ${S3_REGION:-eu-central-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-test}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-test}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+    volumes:
+      - ./deploy/local/obs/mimir.yaml:/etc/mimir/mimir.yaml:ro
+    depends_on:
+      floci:
+        condition: service_healthy
+        required: false
+        restart: true
+      s3-init:
+        condition: service_completed_successfully
+        required: false
+        restart: true
+    restart: unless-stopped
+
+  loki:
+    profiles: ["obs"]
+    image: grafana/loki:3.7.11
+    command:
+      - "-config.file=/etc/loki/loki.yaml"
+      - "-config.expand-env=true"
+    environment: *obs-s3
+    volumes:
+      - ./deploy/local/obs/loki.yaml:/etc/loki/loki.yaml:ro
+    depends_on:
+      floci:
+        condition: service_healthy
+        required: false
+        restart: true
+      s3-init:
+        condition: service_completed_successfully
+        required: false
+        restart: true
+    restart: unless-stopped
+
+  nats-exporter:
+    profiles: ["obs"]
+    image: natsio/prometheus-nats-exporter:0.20.3
+    command:
+      - "-varz"
+      - "-jsz=all"
+      - "http://nats:8222"
+    expose:
+      - "7777"
+    depends_on:
+      nats:
+        condition: service_healthy
+        required: false
+    restart: unless-stopped
+
+  postgres-exporter:
+    profiles: ["obs"]
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    environment:
+      DATA_SOURCE_URI: postgres:5432/${POSTGRES_DB:-terra}?sslmode=disable
+      DATA_SOURCE_USER: terra_ro
+      DATA_SOURCE_PASS: ${TERRA_RO_PASSWORD:?set TERRA_RO_PASSWORD in .env}
+    expose:
+      - "9187"
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+    restart: unless-stopped
+
+  grafana:
+    profiles: ["obs"]
+    image: grafana/grafana:13.2.8
+    environment:
+      GF_SERVER_ROOT_URL: ${PUBLIC_URL:-http://localhost:8091}/admin/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_AUTH_PROXY_ENABLED: "true"
+      GF_AUTH_PROXY_HEADER_NAME: X-Admin-User
+      # Only the edge may assert X-Admin-User (its auth_request already ran).
+      GF_AUTH_PROXY_WHITELIST: ${EDGE_IP:-172.30.0.10}
+      GF_AUTH_PROXY_AUTO_SIGN_UP: "true"
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      TERRA_RO_PASSWORD: ${TERRA_RO_PASSWORD:?set TERRA_RO_PASSWORD in .env}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_INTERNAL_TOKEN: ${ALERT_INTERNAL_TOKEN:-}
+    volumes:
+      - ./deploy/local/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/local/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    expose:
+      - "3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+    restart: unless-stopped
+
+  photon:
+    profiles: ["search"]
+    image: rtuszik/photon-docker:2.5.0
+    environment:
+      # Country extract locally; use `planet` in production.
+      REGION: ${PHOTON_REGION:-hungary}
+      IMPORT_MODE: jsonl
+      UPDATE_STRATEGY: DISABLED
+      LOG_LEVEL: INFO
+    volumes:
+      - photondata:/photon/data
+    ports:
+      - "127.0.0.1:2322:2322"
+    restart: unless-stopped
+
+  sim:
+    profiles: ["sim"]
+    build:
+      context: ./tools/sim
+    environment:
+      PORT: ${PORT:-8091}
+    volumes:
+      - ./tools/sim/out:/out
+    restart: "no"
+
+volumes:
+  pgdata:
+  natsdata:
+  s3data:
+  osmcache:
+  tilecache:
+  photondata:
+  geoipdata:
+  edgecache:

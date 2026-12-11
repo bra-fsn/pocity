@@ -1,2 +1,15 @@
 .git
-*.md
+.cursor
+.claude
+.env
+data
+target
+target*/
+docs
+**/*.md
+**/__pycache__
+**/node_modules
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
+tools/sim/out

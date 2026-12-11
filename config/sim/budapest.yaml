@@ -1,0 +1,32 @@
+# Offline Budapest run for `configctl simulate`.
+# Days come from the command line. This file is the synthetic city.
+version: 1
+country: HU
+population: 1686000
+area_km2: 525.2
+utc_offset_secs: 3600
+vacancy_rate: 0.05
+rent_area_m2: 40.0
+price_index: 1.0
+wage_index: 1.0
+# Four homeless, two renters, two owners, repeated. Weekend living costs
+# stay under the daily supply-drift bound when surplus is sunk on workdays.
+filler_count: 48
+filler_professions: [barista, shop_assistant, cook, clerk, teacher, cleaner]
+filler_housing: [homeless, homeless, homeless, homeless, renter, renter, owner, owner]
+sink_filler_surplus: true
+businesses:
+  - {category: cafe, area_m2: 120, staff: 3, price: standard, hours: day, condition: 1.0}
+  - {category: groceries, area_m2: 200, staff: 4, price: standard, hours: day, condition: 1.0}
+probes:
+  - {id: barista_renter, profession: barista, housing: renter}
+  - {id: cleaner_homeless, profession: cleaner, housing: homeless}
+weather:
+  cloud: 0.2
+  precip_mm_h: 0.0
+  precip_type: 0
+  temp_c: 8.0
+  wind_ms: 2.0
+  thunder: 0.0
+  vis_m: 20000
+start_date: "2026-01-05"

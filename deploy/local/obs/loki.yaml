@@ -1,0 +1,63 @@
+# Run with -config.expand-env=true: ${VAR:default} comes from the environment.
+# Single-binary Loki. Chunks use the object prefix `loki`. The TSDB index
+# prefix is `loki/index_` so the index sits under the same prefix.
+# Local directories are the WAL and a cache. Retention is 30 days.
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: info
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    s3:
+      endpoint: ${OBS_S3_HOST:floci:4566}
+      region: ${S3_REGION:eu-central-1}
+      bucketnames: ${OBS_BUCKET:terra-obs}
+      access_key_id: ${S3_ACCESS_KEY_ID:test}
+      secret_access_key: ${S3_SECRET_ACCESS_KEY:test}
+      insecure: ${OBS_S3_INSECURE:true}
+      s3forcepathstyle: ${S3_FORCE_PATH_STYLE:true}
+
+schema_config:
+  configs:
+    - from: "2024-01-01"
+      store: tsdb
+      object_store: s3
+      schema: v13
+      index:
+        prefix: loki/index_
+        period: 24h
+
+storage_config:
+  object_prefix: loki
+  tsdb_shipper:
+    active_index_directory: /loki/index
+    cache_location: /loki/index_cache
+
+limits_config:
+  retention_period: 720h
+  allow_structured_metadata: true
+  volume_enabled: true
+
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 5m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  delete_request_store: s3
+
+ingester:
+  chunk_idle_period: 1m
+  chunk_retain_period: 30s
+  wal:
+    enabled: true
+    dir: /loki/wal

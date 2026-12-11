@@ -1,0 +1,34 @@
+# Feature flags and safety limits. Not a place for economy coefficients.
+version: 1
+
+flags:
+  banks: true
+  civic: true
+  hazards: true
+  weather_demand: true
+  friendships: true
+
+# Token-bucket limits on the public API, per account.
+rate_limits:
+  mutate_per_s: 2
+  mutate_burst: 10
+  read_per_s: 30
+
+# configctl simulate fails if a day moves past these.
+# max_supply_drift_per_day is a fraction of the coin supply.
+# max_npc_share_drop_per_day is a fraction of NPC capacity in a category.
+sim_bounds:
+  max_supply_drift_per_day: 0.03
+  max_npc_share_drop_per_day: 0.05
+
+auth:
+  # Magic-link emails per address.
+  magic_links_per_hour: 3
+  token_minutes: 15
+
+# GET /geo answers with this city when an address has no location.
+featured_city:
+  name: Budapest
+  country: HU
+  lon: 19.04
+  lat: 47.50

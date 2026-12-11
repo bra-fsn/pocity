@@ -1,0 +1,228 @@
+{
+  "uid": "terra-city",
+  "title": "City",
+  "tags": [
+    "terrastead"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [
+    {
+      "title": "Economy",
+      "url": "/d/terra-economy",
+      "type": "link",
+      "keepTime": true
+    },
+    {
+      "title": "Operations",
+      "url": "/d/terra-operations",
+      "type": "link",
+      "keepTime": true
+    },
+    {
+      "title": "City",
+      "url": "/d/terra-city",
+      "type": "link",
+      "keepTime": true
+    }
+  ],
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "templating": {
+    "list": [
+      {
+        "name": "city",
+        "label": "City",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "pg"
+        },
+        "definition": "SELECT s.city_id::text AS __value, COALESCE(r.name, s.city_id::text) || ' (' || s.city_id::text || ')' AS __text FROM game.city_state s LEFT JOIN registry.cities r ON r.city_id = s.city_id ORDER BY 2",
+        "query": "SELECT s.city_id::text AS __value, COALESCE(r.name, s.city_id::text) || ' (' || s.city_id::text || ')' AS __text FROM game.city_state s LEFT JOIN registry.cities r ON r.city_id = s.city_id ORDER BY 2",
+        "refresh": 1,
+        "sort": 1,
+        "current": {},
+        "options": [],
+        "includeAll": false,
+        "multi": false,
+        "hide": 0
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Members and presence",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg"
+          },
+          "rawSql": "SELECT hour AS \"time\", 'members' AS metric, COALESCE((metrics->>'members')::double precision, 0) / 1 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'avatars_present' AS metric, COALESCE((metrics->>'avatars_present')::double precision, 0) / 1 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nORDER BY 1",
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Price, wage and vacancy",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg"
+          },
+          "rawSql": "SELECT hour AS \"time\", 'price_index' AS metric, COALESCE((metrics->>'price_index')::double precision, 0) / 1 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'wage_index' AS metric, COALESCE((metrics->>'wage_index')::double precision, 0) / 1 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'vacancy_rate' AS metric, COALESCE((metrics->>'vacancy_rate')::double precision, 0) / 1 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nORDER BY 1",
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Money flows",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg"
+          },
+          "rawSql": "SELECT hour AS \"time\", 'wages_paid' AS metric, COALESCE((metrics->>'wages_paid')::double precision, 0) / 100 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'npc_spend_at_players' AS metric, COALESCE((metrics->>'npc_spend_at_players')::double precision, 0) / 100 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'player_spend_at_npc' AS metric, COALESCE((metrics->>'player_spend_at_npc')::double precision, 0) / 100 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'player_spend_at_players' AS metric, COALESCE((metrics->>'player_spend_at_players')::double precision, 0) / 100 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'rent_paid' AS metric, COALESCE((metrics->>'rent_paid')::double precision, 0) / 100 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'taxes_collected' AS metric, COALESCE((metrics->>'taxes_collected')::double precision, 0) / 100 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'upkeep' AS metric, COALESCE((metrics->>'upkeep')::double precision, 0) / 100 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'repairs' AS metric, COALESCE((metrics->>'repairs')::double precision, 0) / 100 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'business_profit_total' AS metric, COALESCE((metrics->>'business_profit_total')::double precision, 0) / 100 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nORDER BY 1",
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Businesses, listings, auctions, bankrupt plots",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg"
+          },
+          "rawSql": "SELECT hour AS \"time\", 'business_count' AS metric, COALESCE((metrics->>'business_count')::double precision, 0) / 1 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'listings' AS metric, COALESCE((metrics->>'listings')::double precision, 0) / 1 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'auctions_open' AS metric, COALESCE((metrics->>'auctions_open')::double precision, 0) / 1 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nUNION ALL\nSELECT hour AS \"time\", 'bankrupt_plots' AS metric, COALESCE((metrics->>'bankrupt_plots')::double precision, 0) / 1 AS value FROM game.city_hourly WHERE $__timeFilter(hour) AND city_id = ${city:raw}\nORDER BY 1",
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "type": "text",
+      "title": "City metrics",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "targets": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Series come from `game.city_hourly.metrics` (CityMetrics). Money fields are centi-coins divided by 100. Pick a city with the variable at the top."
+      }
+    }
+  ]
+}

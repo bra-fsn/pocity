@@ -1,0 +1,23 @@
+version: 1
+council_size_expr: "clamp(floor(city.members / 20.0), 3.0, 15.0)"
+min_members_for_player_council: 3
+election:
+  notice_days: 14
+  candidacy_days: 7
+  voting_days: 3
+  residency_days_to_vote: 30
+  calendar:
+    HU: { month: 10, day: 1 }
+    default: { month: 11, day: 1 }
+proposal:
+  duration_days: 3
+  pass_ratio: 0.5
+levers:
+  property_tax_rate: { min: 0.0, max: 0.03 }
+  sales_tax_rate: { min: 0.0, max: 0.25 }
+  inactivity_n: { min: 2, max: 20, default: 5 }
+  budget:
+    items: [parks, roads, buses]
+    sum: 1.0
+  zoning:
+    categories_from: businesses.categories

@@ -1,0 +1,6 @@
+# Direct dependencies for the weather bake image (Python 3.12).
+boto3==1.44.23
+eccodes==2.50.1
+nats-py==2.17.0
+numpy==2.5.5
+Pillow==13.0.0

@@ -1,0 +1,4 @@
+boto3==1.44.23
+numpy==2.5.5
+pillow==13.0.0
+mercantile==1.2.1

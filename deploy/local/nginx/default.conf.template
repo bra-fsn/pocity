@@ -1,0 +1,383 @@
+# Rendered by the nginx image (envsubst) into /etc/nginx/conf.d/default.conf.
+# Variables: NGINX_RESOLVER, API_UPSTREAM, RT_UPSTREAM, ADMIN_UPSTREAM,
+# GRAFANA_UPSTREAM, S3_UPSTREAM (host:port), S3_BUCKET_WORLD, BUSINESS_HOST
+# (production host that serves the same tree with / -> /business/; the
+# default business.invalid never matches, so it is off locally).
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ""      close;
+}
+
+# Cache-Control on /world/ keys, matching the storage contract.
+# $world_key is copied from $uri before the /world/ rewrite, which
+# replaces $uri with the bucket path.
+map $world_key $world_cache_control {
+    ~*^/world/tiles/manifest\.json$  "max-age=300";
+    ~*^/world/tiles/basemap-[0-9a-f]+\.pmtiles$ "public, max-age=31536000, immutable";
+    ~*^/world/tiles/.+\.pmtiles$     "public, max-age=300";
+    ~*^/world/wx/latest\.json$       "max-age=300";
+    ~*^/world/wx/.+                  "public, max-age=31536000, immutable";
+    ~*^/world/snap/index\.json$      "max-age=60";
+    ~*^/world/snap/                  "max-age=60";
+    default                          "public, max-age=60";
+}
+
+proxy_cache_path /var/cache/nginx/tiles
+    levels=1:2
+    keys_zone=tiles:32m
+    max_size=4g
+    inactive=30d
+    use_temp_path=off;
+
+proxy_cache_path /var/cache/nginx/terrain
+    levels=1:2
+    keys_zone=terrain:64m
+    max_size=20g
+    inactive=365d
+    use_temp_path=off;
+
+proxy_cache_path /var/cache/nginx/world
+    levels=1:2
+    keys_zone=world:32m
+    max_size=2g
+    inactive=7d
+    use_temp_path=off;
+
+# Failed admin authentications only. Successful subrequests are not
+# counted, so a page of static files does not exhaust the budget.
+# 10/min per IP, with a burst of 10 so a short cluster is the budget.
+limit_req_zone $binary_remote_addr zone=admin_auth_fail:10m rate=10r/m;
+# Every /admin/ request, per IP. Generous (dashboards load many assets) but
+# bounds anonymous probing before the auth subrequest runs.
+limit_req_zone $binary_remote_addr zone=admin_req:10m rate=30r/s;
+
+server {
+    listen 80;
+    server_name _;
+    # /admin -> /admin/ must keep the port the client used.
+    absolute_redirect off;
+    root /usr/share/nginx/html;
+
+    add_header X-Content-Type-Options nosniff always;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # API. Variable upstream so nginx starts before the app profile exists.
+    location /api/ {
+        resolver ${NGINX_RESOLVER} ipv6=off valid=10s;
+        set $terra_api ${API_UPSTREAM};
+        client_max_body_size 64k;
+        proxy_pass http://$terra_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+    }
+
+    # Realtime gateway. WebSocket upgrade, one hour read timeout.
+    location /rt {
+        resolver ${NGINX_RESOLVER} ipv6=off valid=10s;
+        set $terra_rt ${RT_UPSTREAM};
+        proxy_pass http://$terra_rt;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+
+    location = /admin {
+        return 301 /admin/;
+    }
+
+    # Admin auth subrequest. Internal, so browsers cannot call it directly.
+    location = /admin/_auth {
+        internal;
+        resolver ${NGINX_RESOLVER} ipv6=off valid=10s;
+        set $terra_admin ${ADMIN_UPSTREAM};
+        proxy_pass http://$terra_admin;
+        proxy_http_version 1.1;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Original-URI $request_uri;
+        proxy_set_header X-Original-Method $request_method;
+        proxy_set_header Authorization $http_authorization;
+    }
+
+    # 401 from /admin/_auth, with the upstream WWW-Authenticate header.
+    # The rate limit applies only on this failure path.
+    location @admin_unauthorized {
+        limit_req zone=admin_auth_fail burst=10 nodelay;
+        limit_req_status 429;
+        add_header WWW-Authenticate $admin_www always;
+        add_header X-Content-Type-Options nosniff always;
+        return 401;
+    }
+
+    # ^~ so the html/js regex locations cannot serve /admin/ without auth.
+    location ^~ /admin/api/ {
+        limit_req zone=admin_req burst=100 nodelay;
+        limit_req_status 429;
+        auth_request /admin/_auth;
+        auth_request_set $admin_user $upstream_http_x_admin_user;
+        auth_request_set $admin_www $upstream_http_www_authenticate;
+        error_page 401 = @admin_unauthorized;
+
+        resolver ${NGINX_RESOLVER} ipv6=off valid=10s;
+        set $terra_admin ${ADMIN_UPSTREAM};
+        proxy_pass http://$terra_admin;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Admin-User $admin_user;
+    }
+
+    location ^~ /admin/grafana/ {
+        limit_req zone=admin_req burst=100 nodelay;
+        limit_req_status 429;
+        auth_request /admin/_auth;
+        auth_request_set $admin_user $upstream_http_x_admin_user;
+        auth_request_set $admin_www $upstream_http_www_authenticate;
+        error_page 401 = @admin_unauthorized;
+
+        resolver ${NGINX_RESOLVER} ipv6=off valid=10s;
+        set $terra_grafana ${GRAFANA_UPSTREAM};
+        proxy_pass http://$terra_grafana;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Admin-User $admin_user;
+        proxy_set_header Authorization "";
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+
+    location ^~ /admin/ {
+        limit_req zone=admin_req burst=100 nodelay;
+        limit_req_status 429;
+        auth_request /admin/_auth;
+        auth_request_set $admin_user $upstream_http_x_admin_user;
+        auth_request_set $admin_www $upstream_http_www_authenticate;
+        error_page 401 = @admin_unauthorized;
+
+        root /usr/share/nginx/html;
+        index index.html;
+        try_files $uri $uri/ =404;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'self'" always;
+        add_header X-Frame-Options SAMEORIGIN always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    # Terrarium elevation, read-through cache in front of the AWS Open Data
+    # tiles (keyless, not rate limited). Regex beats the /world/ prefix.
+    location ~ ^/world/terrain/(\d+)/(\d+)/(\d+)\.png$ {
+        limit_except GET HEAD { deny all; }
+        set $terrarium_upstream elevation-tiles-prod.s3.amazonaws.com;
+        resolver ${NGINX_RESOLVER} ipv6=off valid=60s;
+        resolver_timeout 5s;
+        proxy_pass https://$terrarium_upstream/terrarium/$1/$2/$3.png;
+        proxy_ssl_server_name on;
+        proxy_set_header Host elevation-tiles-prod.s3.amazonaws.com;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 30s;
+        gzip off;
+
+        proxy_cache terrain;
+        proxy_cache_key "terrarium/$1/$2/$3";
+        proxy_cache_valid 200 365d;
+        proxy_cache_valid 403 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Expires;
+        proxy_hide_header X-Content-Type-Options;
+        add_header Cache-Control "public, max-age=2592000";
+        add_header X-Cache $upstream_cache_status always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    # Public bucket terra-world. Range requests are sliced and cached.
+    location /world/ {
+        # Read-only. The bucket is world-readable but Floci has no auth, so the
+        # edge must not forward writes, listings (any query string) or
+        # directory-style keys, nor dot keys such as snap/.hashes.json.
+        limit_except GET HEAD { deny all; }
+        if ($uri ~ "/$") { return 404; }
+        if ($uri ~ "/\.") { return 404; }
+        resolver ${NGINX_RESOLVER} ipv6=off valid=10s;
+        set $world_key $uri;
+        set $s3_upstream ${S3_UPSTREAM};
+        rewrite ^/world/(.*) /${S3_BUCKET_WORLD}/$1? break;
+        proxy_pass http://$s3_upstream;
+
+        slice 512k;
+        proxy_http_version 1.1;
+        proxy_set_header Host ${S3_UPSTREAM};
+        proxy_set_header Connection "";
+        proxy_set_header Range $slice_range;
+        proxy_set_header If-None-Match $http_if_none_match;
+        gzip off;
+
+        proxy_cache world;
+        proxy_cache_key "$uri$slice_range";
+        proxy_cache_valid 200 206 10m;
+        proxy_cache_lock on;
+        proxy_hide_header Cache-Control;
+        # No `always`: error responses must not carry a day-long Cache-Control.
+        add_header Cache-Control $world_cache_control;
+        add_header X-Cache $upstream_cache_status always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    # Terrarium RGB elevation (GMTED2010 + ETOPO1 bathymetry), via AWS Open Data.
+    # The upstream is a variable so nginx resolves it per request. A
+    # literal host would be resolved at start-up and crash-loop the edge
+    # whenever DNS is unavailable.
+    location /tiles/ {
+        set $terrarium_upstream elevation-tiles-prod.s3.amazonaws.com;
+        resolver ${NGINX_RESOLVER} ipv6=off valid=60s;
+        resolver_timeout 5s;
+        rewrite ^/tiles/(.*)$ /terrarium/$1 break;
+        proxy_pass https://$terrarium_upstream;
+        proxy_ssl_server_name on;
+        proxy_set_header Host elevation-tiles-prod.s3.amazonaws.com;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 30s;
+
+        proxy_cache tiles;
+        proxy_cache_valid 200 30d;
+        proxy_cache_lock on;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        add_header X-Cache $upstream_cache_status;
+        add_header Cache-Control "public, max-age=604800";
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    # OpenFreeMap vector tiles (OpenMapTiles schema, z0-14, gzip'd protobuf).
+    # The planet path is versioned and the version rotates every few weeks:
+    # check `curl https://tiles.openfreemap.org/planet` ("tiles" URL) and
+    # update $ofm_version below when tiles start to 404. Upstream already
+    # answers Content-Encoding: gzip; it is passed through so the browser
+    # inflates it and fetch().arrayBuffer() yields raw protobuf.
+    location ~ ^/vt/(\d+)/(\d+)/(\d+)\.pbf$ {
+        set $ofm_version 20261122_124456_pt;
+        resolver ${NGINX_RESOLVER} ipv6=off valid=60s;
+        resolver_timeout 5s;
+        proxy_pass https://tiles.openfreemap.org/planet/$ofm_version/$1/$2/$3.pbf;
+        proxy_ssl_server_name on;
+        proxy_set_header Host tiles.openfreemap.org;
+        proxy_set_header Accept-Encoding gzip;
+        proxy_set_header User-Agent "PocketCity/0.1 (local isometric map)";
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 30s;
+
+        proxy_cache tiles;
+        proxy_cache_key "vt/$ofm_version/$1/$2/$3";
+        proxy_cache_valid 200 30d;
+        proxy_cache_valid 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Expires;
+        proxy_hide_header X-Content-Type-Options;
+        add_header X-Cache $upstream_cache_status;
+        add_header Cache-Control "public, max-age=604800";
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    # Vendored three.js and Natural Earth data live outside the web/ root
+    # so a bind mount of web/ does not shadow them.
+    location ^~ /js/vendor/ {
+        alias /usr/share/nginx/vendor/;
+        add_header Cache-Control "public, max-age=604800";
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    location ^~ /data/ {
+        alias /usr/share/nginx/data/;
+        add_header Cache-Control "public, max-age=86400";
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    # Dev-only component demo. It has an inline module, so it gets its own
+    # CSP; the page and business CSPs below keep script-src 'self'.
+    location = /hud-demo.html {
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'self'" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location ~* \.html$ {
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'self'" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location ~* \.(js|css)$ {
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    # Business landing page. Static files from web/business/, the same
+    # cache rules as /: .html is no-cache with the CSP above, js/css are
+    # no-cache. In production business.terrastead.world serves the same
+    # files at its root.
+    location = /business {
+        absolute_redirect off;
+        return 301 /business/;
+    }
+
+    location /business/ {
+        try_files $uri $uri/index.html =404;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'self'" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    # business.terrastead.world serves this same tree (absolute /js, /css,
+    # /locales and /api/v1 paths keep working); its root is the landing page.
+    location = / {
+        if ($host = "${BUSINESS_HOST}") { return 301 /business/; }
+        # Internal redirect, so the .html location (and its CSP) serves the page.
+        rewrite ^/$ /index.html last;
+    }
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}

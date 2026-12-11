@@ -1,0 +1,77 @@
+{
+  "uid": "admin-overview",
+  "title": "Admin Overview",
+  "schemaVersion": 39,
+  "timezone": "utc",
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Tick lag (game hours)",
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "terra_tick_lag_game_hours", "refId": "A" }]
+    },
+    {
+      "type": "stat",
+      "title": "Failed tick jobs",
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "terra_tick_jobs_failed", "refId": "A" }]
+    },
+    {
+      "type": "stat",
+      "title": "Supply drift over bound",
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "targets": [{ "expr": "terra_coin_supply_drift_over_bound", "refId": "A" }]
+    },
+    {
+      "type": "stat",
+      "title": "Config version",
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "targets": [{ "expr": "max(terra_config_version)", "refId": "A" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP requests",
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [{ "expr": "sum by (status) (rate(terra_http_requests_total[5m]))", "refId": "A", "legendFormat": "{{status}}" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Weather and reality age",
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        { "expr": "terra_weather_manifest_age_seconds", "refId": "A", "legendFormat": "weather" },
+        { "expr": "terra_reality_snapshot_age_seconds", "refId": "B", "legendFormat": "reality" }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Coin supply",
+      "datasource": { "type": "postgres", "uid": "pg" },
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 12 },
+      "targets": [{
+        "refId": "A",
+        "format": "table",
+        "rawSql": "select game.coin_supply() as supply_centi"
+      }]
+    },
+    {
+      "type": "table",
+      "title": "Recent tick runs",
+      "datasource": { "type": "postgres", "uid": "pg" },
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 12 },
+      "targets": [{
+        "refId": "A",
+        "format": "table",
+        "rawSql": "select city_id, hour, status, error from game.tick_runs order by hour desc limit 20"
+      }]
+    }
+  ]
+}

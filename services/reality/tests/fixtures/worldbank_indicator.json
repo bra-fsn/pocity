@@ -1,0 +1,29 @@
+[
+  {"page": 1, "pages": 1, "per_page": 20000, "total": 4},
+  [
+    {
+      "country": {"id": "HU", "value": "Hungary"},
+      "countryiso3code": "HUN",
+      "date": "2022",
+      "value": 100.0
+    },
+    {
+      "country": {"id": "HU", "value": "Hungary"},
+      "countryiso3code": "HUN",
+      "date": "2024",
+      "value": null
+    },
+    {
+      "country": {"id": "HU", "value": "Hungary"},
+      "countryiso3code": "HUN",
+      "date": "2023",
+      "value": 180.5
+    },
+    {
+      "country": {"id": "WLD", "value": "World"},
+      "countryiso3code": "WLD",
+      "date": "2024",
+      "value": 1.0
+    }
+  ]
+]

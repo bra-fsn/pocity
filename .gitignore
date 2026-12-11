@@ -1,1 +1,10 @@
+.env
 data/wx/
+target/
+target-*/
+tools/sim/out/
+.env.e2e
+v/
+__pycache__/
+*.pyc
+experiments/*/target/

@@ -1,0 +1,5 @@
+# World rules also served to the client at /config/public.
+version: 1
+
+# Adding a floor is refused on steeper ground. Degrees from horizontal.
+max_build_slope_deg: 8.0

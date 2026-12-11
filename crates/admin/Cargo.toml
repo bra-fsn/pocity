@@ -1,0 +1,52 @@
+[package]
+name = "terra-admin"
+version = "0.1.0"
+description = "Operator console for Terrastead"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "terra-admin"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+futures = { workspace = true }
+axum = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+http = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true, features = ["v5"] }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+async-nats = { workspace = true }
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
+object_store = { workspace = true }
+reqwest = { workspace = true }
+clap = { workspace = true }
+bytes = "1.11.1"
+terra-core = { path = "../core" }
+terra-db = { path = "../db" }
+argon2 = "0.5.3"
+base64 = "0.22.1"
+ipnet = "2.11.0"
+sha2 = "0.10.9"
+rpassword = "7.4.0"
+
+[dev-dependencies]
+tokio = { workspace = true }
+tower = { workspace = true, features = ["util"] }
+http-body-util = "0.1.3"
+
+[lints]
+workspace = true

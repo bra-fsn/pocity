@@ -1,0 +1,14 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: terra-admin
+    receivers:
+      - uid: terra-admin-webhook
+        type: webhook
+        settings:
+          url: http://admin:8082/internal/alerts
+          httpMethod: POST
+          # terra-admin answers 401 without this header.
+          headers:
+            X-Alert-Token: ${ALERT_INTERNAL_TOKEN}

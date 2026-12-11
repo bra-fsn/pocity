@@ -1,0 +1,226 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "weekday": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 23
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "breakfast",
+              "work",
+              "lunch",
+              "hobby",
+              "dinner",
+              "shopping",
+              "sleep"
+            ]
+          }
+        },
+        "required": [
+          "from",
+          "kind"
+        ]
+      }
+    },
+    "weekend": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 23
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "breakfast",
+              "work",
+              "lunch",
+              "hobby",
+              "dinner",
+              "shopping",
+              "sleep"
+            ]
+          }
+        },
+        "required": [
+          "from",
+          "kind"
+        ]
+      }
+    },
+    "hobby_places": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sport": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          }
+        },
+        "reading": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          }
+        },
+        "cinema": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          }
+        },
+        "music": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          }
+        },
+        "food": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          }
+        },
+        "nature": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          }
+        },
+        "shopping": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          }
+        },
+        "nightlife": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          }
+        },
+        "culture": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          }
+        }
+      },
+      "required": [
+        "sport",
+        "reading",
+        "cinema",
+        "music",
+        "food",
+        "nature",
+        "shopping",
+        "nightlife",
+        "culture"
+      ]
+    },
+    "indoor_when_expr": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".+"
+    },
+    "holidays": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 24,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          }
+        }
+      },
+      "patternProperties": {
+        "^[A-Z]{2}$": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 24,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+          }
+        }
+      },
+      "required": [
+        "default",
+        "HU",
+        "DE",
+        "AT",
+        "SK",
+        "RO",
+        "GB",
+        "US",
+        "FR"
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "weekday",
+    "weekend",
+    "hobby_places",
+    "indoor_when_expr",
+    "holidays"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

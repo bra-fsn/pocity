@@ -1,0 +1,34 @@
+[package]
+name = "terra-db"
+version = "0.1.0"
+description = "Repository layer and ledger for Terrastead"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "terra_db"
+
+[dependencies]
+terra-core = { path = "../core" }
+tokio = { workspace = true, features = ["rt"] }
+futures = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sqlx = { workspace = true, features = ["macros"] }
+uuid = { workspace = true, features = ["v5", "v7", "serde"] }
+chrono = { workspace = true, features = ["serde"] }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+metrics = { workspace = true }
+
+[dev-dependencies]
+chrono = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

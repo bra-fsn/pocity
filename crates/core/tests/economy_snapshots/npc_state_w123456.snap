@@ -1,0 +1,10 @@
+---
+source: crates/core/tests/economy_value.rs
+expression: value
+---
+condition: 0.632941
+owner: municipality
+rent_per_day_centi: 179375
+units: 53
+vacant_units: 3
+value_centi: 1190398354
