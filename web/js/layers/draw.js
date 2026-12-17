@@ -360,7 +360,17 @@ export function carGeometry() {
 
 export function umbrellaGeometry() {
   const g = new THREE.ConeGeometry(0.7, 0.28, 7);
-  g.translate(0, 1.85, 0);
+  g.translate(0, 2.0, 0);
+  return g;
+}
+
+/** A shared-attribute BufferGeometry from a shapes.js result (position, normal, aPart, aSwing). */
+export function shapeGeometry(shape) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(shape.position, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(shape.normal, 3));
+  g.setAttribute("aPart", new THREE.BufferAttribute(shape.part, 1));
+  g.setAttribute("aSwing", new THREE.BufferAttribute(shape.swing, 2));
   return g;
 }
 

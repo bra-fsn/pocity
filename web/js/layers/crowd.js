@@ -42,14 +42,16 @@ import {
   weatherCrowd,
   zoomFade,
   createMinuteCache,
+  prefersReducedMotion,
 } from "./logic.js";
-import { carGeometry, capsuleGeometry, disposeTree, trainCarGeometry, umbrellaGeometry } from "./draw.js";
+import { disposeTree, shapeGeometry, trainCarGeometry, umbrellaGeometry } from "./draw.js";
+import { PART, VEHICLE_SHAPES, personShape, personTraits } from "./shapes.js";
 
-const PED_VS = `
+// Umbrellas: a plain scaled copy at the person's position (no bounce).
+const UMB_VS = `
 attribute vec3 aPos;
 attribute vec4 aDir;
 attribute vec3 aColor;
-uniform float uTime;
 uniform float uInvK;
 uniform float uExag;
 varying vec3 vColor;
@@ -58,16 +60,116 @@ void main() {
   // x/z are tile units (1/uInvK metres each), y is metres: scale them separately.
   vec3 local = vec3(position.x * uInvK * uExag, position.y * uExag, position.z * uInvK * uExag) * aDir.w;
   vec3 p = local + aPos;
-  p.y += 0.25 + abs(sin(uTime * 7.0 + aPos.x * 4000.0)) * 0.1 * uExag * aDir.z * aDir.w;
+  p.y += 0.25;
   vColor = aColor;
-  vShade = 0.72 + 0.34 * clamp(position.y / 1.8, 0.0, 1.0);
+  vShade = 0.72 + 0.34 * clamp((position.y - 1.86) / 0.28, 0.0, 1.0);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }
 `;
 
-// aPos is the position at the clock, aDir = (cos heading, sin heading, slope, visibility),
-// aShape = (width, height, length multipliers).
+// A fixed sun-ish light so the faces of the little models read (world x/z, y up).
+const LIGHT = "vec3(-0.35, 0.82, -0.45)";
+
+// People. aDir = (cos heading, sin heading, moving 0/1, visibility). aShape.x = walk phase.
+// The legs and arms (aSwing.x = +-1, aSwing.y = pivot height) rotate about their hip / shoulder
+// pivots by a sine of the shared clock, so nothing is computed per vertex on the CPU. Standing
+// (moving = 0) or reduced motion (uSwing = 0) freezes the pose.
+const PERSON_VS = `
+attribute vec3 aPos;
+attribute vec4 aDir;
+attribute vec3 aColor;
+attribute vec4 aShape;
+attribute vec3 aSkin;
+attribute vec3 aHair;
+attribute float aPart;
+attribute vec2 aSwing;
+uniform float uWalk;
+uniform float uInvK;
+uniform float uExag;
+uniform float uSwing;
+varying vec3 vColor;
+varying vec3 vAlt;
+varying float vY;
+varying float vTh;
+varying float vShade;
+void main() {
+  float walk = aDir.z * uSwing;
+  // uWalk is the shared walk phase accumulated on the CPU (its rate follows the exaggeration,
+  // so it never jumps while zooming); aShape.x staggers the people.
+  float ph = uWalk + aShape.x;
+  float ang = sin(ph) * (aSwing.y > 1.2 ? 0.5 : 0.6) * walk * aSwing.x;
+  float cs = cos(ang);
+  float sn = sin(ang);
+  float dy = position.y - aSwing.y;
+  vec3 q = position;
+  if (aSwing.x != 0.0) {
+    q.y = aSwing.y + dy * cs + position.z * sn;
+    q.z = position.z * cs - dy * sn;
+  }
+  q.y += abs(cos(ph)) * 0.03 * walk;
+  vec2 f = aDir.xy;
+  float lzM = q.z * uExag * aDir.w;
+  float lxM = q.x * uExag * aDir.w;
+  vec3 p;
+  p.x = aPos.x + (f.x * lzM + f.y * lxM) * uInvK;
+  p.y = aPos.y + 0.25 + q.y * uExag * aDir.w;
+  p.z = aPos.z + (f.y * lzM - f.x * lxM) * uInvK;
+  // Part colour: clothes from aColor, trousers a darker mix; the fragment shader swaps in the
+  // shoes (below 9 cm) and hands (below 90 cm on a sleeve) by the unposed height.
+  vec3 c = aColor;
+  vec3 alt = aColor;
+  float th = -1.0;
+  float id = aPart;
+  if (id > 10.5 && id < 11.5) c = aSkin;
+  else if (id > 11.5 && id < 12.5) c = aHair;
+  else if (id > 12.5 && id < 13.5) { c = mix(aColor * 0.4, vec3(0.16, 0.19, 0.3), 0.55); alt = vec3(0.08, 0.07, 0.07); th = 0.09; }
+  else if (id > 13.5) { alt = aSkin; th = 0.9; }
+  vColor = c;
+  vAlt = alt;
+  vY = position.y;
+  vTh = th;
+  vec3 n = normal;
+  if (aSwing.x != 0.0) n = vec3(n.x, n.y * cs + n.z * sn, n.z * cs - n.y * sn);
+  vec3 nw = vec3(f.x * n.z + f.y * n.x, n.y, f.y * n.z - f.x * n.x);
+  vShade = 0.62 + 0.38 * clamp(dot(nw, normalize(${LIGHT})), 0.0, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}
+`;
+
+// Vehicles. aPos is the position at the clock, aDir = (cos heading, sin heading, slope, visibility),
+// aShape = (width, height, length multipliers); the model's front is +z (the travel direction).
 const CAR_VS = `
+attribute vec3 aPos;
+attribute vec4 aDir;
+attribute vec3 aColor;
+attribute vec4 aShape;
+attribute float aPart;
+uniform float uInvK;
+uniform float uExag;
+varying vec3 vColor;
+varying float vPart;
+varying float vShade;
+void main() {
+  vec2 f = aDir.xy;
+  float lzM = position.z * aShape.z * uExag * aDir.w;
+  float lx = position.x * aShape.x * uInvK * uExag * aDir.w;
+  float lz = lzM * uInvK;
+  vec3 p;
+  p.x = aPos.x + f.x * lz + f.y * lx;
+  p.y = aPos.y + 0.2 + position.y * aShape.y * uExag * aDir.w + lzM * aDir.z;
+  p.z = aPos.z + f.y * lz - f.x * lx;
+  vColor = aColor;
+  vPart = aPart;
+  vec3 n = normal;
+  vec3 nw = vec3(f.x * n.z + f.y * n.x, n.y, f.y * n.z - f.x * n.x);
+  vShade = 0.6 + 0.4 * clamp(dot(nw, normalize(${LIGHT})), 0.0, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}
+`;
+
+// The trains keep their own vertex shader (the original vehicle one): the fragment shader
+// colours by the model-space position.
+const TRAIN_VS = `
 attribute vec3 aPos;
 attribute vec4 aDir;
 attribute vec3 aColor;
@@ -106,20 +208,44 @@ void main() {
 }
 `;
 
-const CAR_FS = `
+const PERSON_FS = `
 varying vec3 vColor;
-varying vec3 vLocal;
+varying vec3 vAlt;
+varying float vY;
+varying float vTh;
 varying float vShade;
 uniform float uFade;
 uniform float uNight;
 void main() {
-  vec3 c = vColor * vShade;
+  vec3 c = mix(vColor, vAlt, step(vY, vTh)) * vShade;
   c = c * (1.0 - 0.15 * uNight) + vec3(0.13, 0.14, 0.17) * uNight;
-  float front = step(2.04, vLocal.z);
-  float rear = step(vLocal.z, -2.04);
-  float dotMask = smoothstep(0.34, 0.14, length(vec2(abs(vLocal.x) - 0.55, vLocal.y - 0.6)));
-  c = mix(c, vec3(1.0, 0.93, 0.62), front * dotMask * uNight);
-  c = mix(c, vec3(0.95, 0.12, 0.1), rear * dotMask * uNight * 0.85);
+  gl_FragColor = vec4(c, uFade);
+}
+`;
+
+const CAR_FS = `
+varying vec3 vColor;
+varying float vPart;
+varying float vShade;
+uniform float uFade;
+uniform float uNight;
+void main() {
+  float id = vPart;
+  vec3 base = vColor;
+  float lamp = 0.0;
+  vec3 lampCol = vec3(0.0);
+  if (id > 0.5 && id < 1.5) base = vec3(0.07, 0.09, 0.13);                       // glass
+  else if (id > 1.5 && id < 2.5) base = vColor * 0.72;                           // roof
+  else if (id > 2.5 && id < 3.5) base = vec3(0.07, 0.07, 0.08);                  // tyres
+  else if (id > 3.5 && id < 4.5) { base = vec3(0.86, 0.86, 0.8); lamp = 1.0; lampCol = vec3(1.0, 0.92, 0.6); }
+  else if (id > 4.5 && id < 5.5) { base = vec3(0.45, 0.07, 0.07); lamp = 1.0; lampCol = vec3(1.0, 0.1, 0.08); }
+  else if (id > 5.5 && id < 6.5) base = vec3(0.12, 0.12, 0.14);                  // trim
+  else if (id > 6.5 && id < 7.5) base = mix(vColor, vec3(0.14, 0.17, 0.26), 0.65); // rider jacket
+  else if (id > 7.5 && id < 8.5) base = vec3(0.85, 0.66, 0.52);                  // skin
+  else if (id > 8.5 && id < 9.5) base = mix(vColor, vec3(1.0), 0.25);            // helmet
+  vec3 c = base * vShade;
+  c = c * (1.0 - 0.15 * uNight) + vec3(0.13, 0.14, 0.17) * uNight;
+  c = mix(c, lampCol, lamp * uNight * 0.95);
   gl_FragColor = vec4(c, uFade);
 }
 `;
@@ -189,7 +315,7 @@ function colorOf(it, palette) {
 }
 
 let personGeo = null;
-let autoGeo = null;
+let vehicleGeos = null;
 let umbGeo = null;
 let trainCabGeo = null;
 let trainMidGeo = null;
@@ -214,23 +340,26 @@ export function createCrowd({ world, roads, requestRender, night, trains = true 
   const uNight = { value: 0 };
   const exagPed = { value: crowdExaggeration(16, "ped") };
   const exagCar = { value: crowdExaggeration(16, "car") };
+  // 1 lets the people swing their legs and arms, 0 holds the pose (reduced motion).
+  const uSwing = { value: 1 };
+  // Shared walk phase (radians), advanced per frame at a stride rate that follows the exaggeration.
+  const uWalk = { value: 0 };
+  let lastWalkMs = 0;
   const scratch = { x: 0, y: 0, z: 0, h: 0, slope: 0, vis: 1, moving: 0, state: 0 };
 
   function geos() {
     if (!personGeo) {
-      personGeo = THREE.CapsuleGeometry
-        ? new THREE.CapsuleGeometry(0.28, 0.9, 2, 6)
-        : new THREE.CylinderGeometry(0.28, 0.28, 1.5, 6);
-      personGeo.translate(0, 0.9, 0);
+      personGeo = shapeGeometry(personShape());
       personGeo.userData.shared = true;
-      autoGeo = carGeometry();
-      autoGeo.userData.shared = true;
+      vehicleGeos = {};
+      for (const name of Object.keys(VEHICLE_SHAPES)) {
+        vehicleGeos[name] = shapeGeometry(VEHICLE_SHAPES[name]());
+        vehicleGeos[name].userData.shared = true;
+      }
       umbGeo = umbrellaGeometry();
       umbGeo.userData.shared = true;
       trainCabGeo = trainCarGeometry(true, TRAIN.carLenM);
       trainMidGeo = trainCarGeometry(false, TRAIN.carLenM);
-      // capsuleGeometry() is unused when CapsuleGeometry exists; keep the import used.
-      if (!THREE.CapsuleGeometry) personGeo = capsuleGeometry();
     }
   }
 
@@ -351,12 +480,16 @@ export function createCrowd({ world, roads, requestRender, night, trains = true 
         rec.root.add(fleet.mesh);
         rec.fleets.push(fleet);
       };
-      add(makeFleet(personGeo, pedIts, k, exagPed, uNight, false, PED_PAL, "ped"));
+      add(makeFleet(personGeo, pedIts, k, exagPed, uNight, "ped", PED_PAL, "ped", uSwing, uWalk));
       if (budget.umbrellas && pedIts.length) {
         umbs += pedIts.length;
-        add(makeFleet(umbGeo, pedIts, k, exagPed, uNight, false, UMB_PAL, "umb"));
+        add(makeFleet(umbGeo, pedIts, k, exagPed, uNight, "umb", UMB_PAL, "umb", uSwing, uWalk));
       }
-      add(makeFleet(autoGeo, carIts, k, exagCar, uNight, true, CAR_PAL, "car"));
+      // One fleet (one draw) per vehicle class: each class has its own model.
+      for (const name of Object.keys(vehicleGeos)) {
+        const list = carIts.filter((it) => (VEHICLE_SHAPES[it.vehicle] ? it.vehicle : "car") === name);
+        add(makeFleet(vehicleGeos[name], list, k, exagCar, uNight, "veh", CAR_PAL, "car", uSwing, uWalk));
+      }
       if (trainsOn && zoom >= TRAIN_ZOOM && rec.chains.length) {
         const list2 = [];
         for (let c = 0; c < rec.chains.length; c++) {
@@ -384,6 +517,7 @@ export function createCrowd({ world, roads, requestRender, night, trains = true 
       const v = f.kind === "train" ? tfade : fade;
       f.mesh.visible = v > 0.001;
       f.fade.value = v;
+      if (f.kind !== "train") f.mesh.material.depthWrite = v >= 0.999;
     }
   }
 
@@ -427,7 +561,7 @@ export function createCrowd({ world, roads, requestRender, night, trains = true 
           pos[j * 3 + 2] = o.z;
           dir[j * 4] = Math.cos(o.h);
           dir[j * 4 + 1] = Math.sin(o.h);
-          dir[j * 4 + 2] = f.orient ? o.slope : o.moving;
+          dir[j * 4 + 2] = f.mode === "veh" ? o.slope : o.moving;
           dir[j * 4 + 3] = o.vis;
         }
         f.aPos.needsUpdate = true;
@@ -516,6 +650,10 @@ export function createCrowd({ world, roads, requestRender, night, trains = true 
       exagPed.value = crowdExaggeration(zoom, "ped");
       exagCar.value = crowdExaggeration(zoom, "car");
       exagTrain.value = trainExaggeration(zoom);
+      uSwing.value = prefersReducedMotion() ? 0 : 1;
+      const dtWalk = lastWalkMs ? Math.min(0.25, Math.max(0, (ms - lastWalkMs) / 1000)) : 0;
+      lastWalkMs = ms;
+      uWalk.value = (uWalk.value + dtWalk * (6 / Math.sqrt(exagPed.value))) % (Math.PI * 2);
       uNight.value = Math.min(1, Math.max(0, Number(night ? night() : 0) || 0));
       const sec = crowdClock(ms);
       for (const rec of chunks.values()) {
@@ -553,8 +691,11 @@ function releaseFleet(fleet) {
   if (!fleet) return;
   const mesh = fleet.mesh;
   const geo = mesh.geometry;
-  const pos = geo.getAttribute("position");
-  if (pos && pos.userData && pos.userData.sharedBase) geo.deleteAttribute("position");
+  // The model's own attributes belong to the shared base geometry: detach before dispose.
+  for (const name of SHARED_ATTRS) {
+    const attr = geo.getAttribute(name);
+    if (attr && attr.userData && attr.userData.sharedBase) geo.deleteAttribute(name);
+  }
   const index = geo.getIndex();
   if (index && index.userData && index.userData.sharedBase) geo.setIndex(null);
   geo.dispose();
@@ -567,15 +708,21 @@ function clearMeshes(rec) {
   rec.fleets.length = 0;
 }
 
-function makeFleet(base, its, k, exag, uNight, orient, palette, kind) {
+const SHARED_ATTRS = ["position", "normal", "aPart", "aSwing"];
+
+// mode: "ped" (walking people), "umb" (umbrellas), "veh" (a vehicle class).
+function makeFleet(base, its, k, exag, uNight, mode, palette, kind, uSwing, uWalk) {
   const n = its.length;
   if (!n) return null;
+  const veh = mode === "veh";
   const geo = new THREE.InstancedBufferGeometry();
-  const pos = base.getAttribute("position");
-  if (pos) {
-    if (!pos.userData) pos.userData = {};
-    pos.userData.sharedBase = true;
-    geo.setAttribute("position", pos);
+  for (const name of SHARED_ATTRS) {
+    if (mode === "umb" && name !== "position") continue;
+    const attr = base.getAttribute(name);
+    if (!attr) continue;
+    if (!attr.userData) attr.userData = {};
+    attr.userData.sharedBase = true;
+    geo.setAttribute(name, attr);
   }
   const index = base.getIndex();
   if (index) {
@@ -585,16 +732,25 @@ function makeFleet(base, its, k, exag, uNight, orient, palette, kind) {
   }
   const aColor = new Float32Array(n * 3);
   const aShape = new Float32Array(n * 4);
+  const person = mode === "ped";
+  const aSkin = person ? new Float32Array(n * 3) : null;
+  const aHair = person ? new Float32Array(n * 3) : null;
   for (let i = 0; i < n; i++) {
     const it = its[i];
     const col = colorOf(it, palette);
     aColor[i * 3] = col[0];
     aColor[i * 3 + 1] = col[1];
     aColor[i * 3 + 2] = col[2];
-    const sh = orient ? (VEHICLES[it.vehicle] || VEHICLES.car).shape : [1, 1, 1];
-    aShape[i * 4] = sh[0];
-    aShape[i * 4 + 1] = sh[1];
-    aShape[i * 4 + 2] = sh[2];
+    // The vehicle models are authored at real size: no per-class scaling any more.
+    aShape[i * 4] = 1;
+    aShape[i * 4 + 1] = 1;
+    aShape[i * 4 + 2] = 1;
+    if (person) {
+      const t = personTraits(it);
+      aShape[i * 4] = t.phase;
+      aSkin.set(t.skin, i * 3);
+      aHair.set(t.hair, i * 3);
+    }
   }
   const aPos = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
   const aDir = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
@@ -604,20 +760,30 @@ function makeFleet(base, its, k, exag, uNight, orient, palette, kind) {
   geo.setAttribute("aDir", aDir);
   geo.setAttribute("aColor", new THREE.InstancedBufferAttribute(aColor, 3));
   geo.setAttribute("aShape", new THREE.InstancedBufferAttribute(aShape, 4));
+  if (person) {
+    geo.setAttribute("aSkin", new THREE.InstancedBufferAttribute(aSkin, 3));
+    geo.setAttribute("aHair", new THREE.InstancedBufferAttribute(aHair, 3));
+  }
   geo.instanceCount = n;
   const uTime = { value: 0 };
   const uFade = { value: 1 };
+  const uniforms = { uTime, uInvK: { value: k > 0 ? 1 / k : 1 }, uExag: exag, uNight, uFade };
+  if (person) {
+    uniforms.uSwing = uSwing;
+    uniforms.uWalk = uWalk;
+  }
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime, uInvK: { value: k > 0 ? 1 / k : 1 }, uExag: exag, uNight, uFade },
-    vertexShader: orient ? CAR_VS : PED_VS,
-    fragmentShader: orient ? CAR_FS : FS,
+    uniforms,
+    vertexShader: veh ? CAR_VS : person ? PERSON_VS : UMB_VS,
+    fragmentShader: veh ? CAR_FS : person ? PERSON_FS : FS,
     transparent: true,
-    depthWrite: false,
+    // Multi-part models need their own depth, or a far limb paints over a near one.
+    depthWrite: true,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = 4;
-  return { mesh, uTime, fade: uFade, kind, its, aPos, aDir, orient };
+  return { mesh, uTime, fade: uFade, kind, its, aPos, aDir, mode };
 }
 
 // The cars of the trains of one chunk: `role` "cab" are the two driving cars of each unit, "mid" the rest.
@@ -656,7 +822,7 @@ function makeTrainFleet(base, trainList, role, k, exag, uNight) {
   const uFade = { value: 1 };
   const mat = new THREE.ShaderMaterial({
     uniforms: { uTime, uInvK: { value: k > 0 ? 1 / k : 1 }, uExag: exag, uNight, uFade },
-    vertexShader: CAR_VS,
+    vertexShader: TRAIN_VS,
     fragmentShader: TRAIN_FS,
     transparent: true,
     depthWrite: true,
