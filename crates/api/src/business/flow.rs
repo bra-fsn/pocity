@@ -250,6 +250,7 @@ async fn sunny_bear_cafe_books_travel_and_school() {
             TravelRequest {
                 to_city_id: 999_001,
                 mode: None,
+                max_fare: None,
             },
         )
         .await
@@ -273,6 +274,7 @@ async fn sunny_bear_cafe_books_travel_and_school() {
             TravelRequest {
                 to_city_id: 999_001,
                 mode: Some(String::from("train")),
+                max_fare: None,
             },
         )
         .await
@@ -322,6 +324,194 @@ async fn sunny_bear_cafe_books_travel_and_school() {
         14 * 8 * 100
     );
     let _ = world;
+}
+
+#[tokio::test]
+async fn trip_redirects_midway_and_arrives_at_its_own_time() {
+    let state = state();
+    let (world, owner, _other) = cafe_world();
+    let book = |to: i64| TravelRequest {
+        to_city_id: to,
+        mode: Some(String::from("train")),
+        max_fare: None,
+    };
+    let (first, mut world) = run_mem(world, async {
+        avatar::travel(&state, owner, Uuid::now_v7(), book(999_001)).await
+    })
+    .await;
+    let first = first.expect("travel");
+    let start_lon = first["lon"].as_f64().expect("lon");
+    let duration = (chrono::DateTime::parse_from_rfc3339(first["travel"]["arrive"].as_str().expect("a"))
+        .expect("arrive")
+        - chrono::DateTime::parse_from_rfc3339(first["travel"]["depart"].as_str().expect("d"))
+            .expect("depart"))
+    .num_seconds();
+    assert!(duration >= 4, "{duration}");
+
+    // Half way: still travelling, then redirected back from the half-way point.
+    world.age_travel(owner, duration / 2);
+    let paid_before = world.balance_of(owner).expect("balance");
+    let (second, mut world) = run_mem(world, async {
+        avatar::travel(&state, owner, Uuid::now_v7(), book(1_244_004)).await
+    })
+    .await;
+    let second = second.expect("redirect is allowed");
+    let from = second["travel"]["from"][0].as_f64().expect("from lon");
+    assert!(
+        (from - start_lon).abs() > 0.01 && (from - 18.910_6).abs() > 0.01,
+        "left from {from}, not an end point"
+    );
+    assert_eq!(second["travel"]["to_city"], 1_244_004);
+    assert!(world.balance_of(owner).expect("balance") < paid_before);
+
+    // Past its own arrival time the next read settles it, without a tick.
+    world.age_travel(owner, 3_600);
+    let (done, world) = run_mem(world, async { avatar::get_avatar(&state, owner).await }).await;
+    let done = done.expect("avatar");
+    assert!(done["travel"].is_null(), "{done}");
+    assert_eq!(done["city_id"], 1_244_004);
+    assert!((done["lon"].as_f64().expect("lon") - 19.040_235).abs() < 0.01);
+    let notes = world.notes_for(owner);
+    assert!(notes.iter().any(|note| note.kind == "arrived"));
+}
+
+fn book(to: i64, mode: &str, max_fare: Option<i64>) -> TravelRequest {
+    TravelRequest {
+        to_city_id: to,
+        mode: Some(String::from(mode)),
+        max_fare,
+    }
+}
+
+#[tokio::test]
+async fn booking_is_refused_above_the_quoted_fare_and_for_an_unoffered_mode() {
+    let state = state();
+    let (world, owner, _other) = cafe_world();
+    let (quotes, world) = run_mem(world, async {
+        avatar::travel_quote(
+            &state,
+            owner,
+            TravelRequest {
+                to_city_id: 999_001,
+                mode: None,
+                max_fare: None,
+            },
+        )
+        .await
+    })
+    .await;
+    let fare = quotes
+        .expect("quote")
+        .iter()
+        .find(|item| item.mode == TravelMode::Train)
+        .expect("train")
+        .fare;
+    let before = world.balance_of(owner).expect("balance");
+    let (low, world) = run_mem(world, async {
+        avatar::travel(&state, owner, Uuid::now_v7(), book(999_001, "train", Some(fare - 1))).await
+    })
+    .await;
+    assert_eq!(low.expect_err("too dear").code(), "price_changed");
+    assert_eq!(world.balance_of(owner).expect("balance"), before);
+    let (flight, world) = run_mem(world, async {
+        avatar::travel(&state, owner, Uuid::now_v7(), book(999_001, "flight", None)).await
+    })
+    .await;
+    assert_eq!(flight.expect_err("no flight").code(), "mode_unavailable");
+    let (ok, world) = run_mem(world, async {
+        avatar::travel(&state, owner, Uuid::now_v7(), book(999_001, "train", Some(fare))).await
+    })
+    .await;
+    ok.expect("the quoted fare is accepted");
+    assert_eq!(before - world.balance_of(owner).expect("balance"), fare);
+}
+
+#[tokio::test]
+async fn a_retried_booking_changes_nothing_even_when_it_is_free() {
+    let state = state();
+    let (world, owner, _other) = cafe_world();
+    let key = Uuid::now_v7();
+    let (first, world) = run_mem(world, async {
+        avatar::travel(&state, owner, key, book(999_001, "walk", None)).await
+    })
+    .await;
+    let first = first.expect("walk");
+    let (again, _world) = run_mem(world, async {
+        avatar::travel(&state, owner, key, book(999_001, "walk", None)).await
+    })
+    .await;
+    assert_eq!(again.expect("replay")["travel"], first["travel"]);
+
+    // Paid, and retried after the arrival time: still one booking, one notice.
+    let (world2, owner2, _) = cafe_world();
+    let key = Uuid::now_v7();
+    let (_, mut world2) = run_mem(world2, async {
+        avatar::travel(&state, owner2, key, book(999_001, "train", None)).await
+    })
+    .await;
+    let paid = world2.balance_of(owner2).expect("balance");
+    world2.age_travel(owner2, 3_600);
+    let (replay, world2) = run_mem(world2, async {
+        avatar::travel(&state, owner2, key, book(999_001, "train", None)).await
+    })
+    .await;
+    let replay = replay.expect("replay");
+    assert_eq!(world2.balance_of(owner2).expect("balance"), paid);
+    assert!(replay["travel"].is_null(), "settled once: {replay}");
+    let notes = world2.notes_for(owner2);
+    assert_eq!(notes.iter().filter(|n| n.kind == "arrived").count(), 1);
+}
+
+#[tokio::test]
+async fn settling_twice_notifies_and_writes_the_diary_once() {
+    let state = state();
+    let (world, owner, _other) = cafe_world();
+    let (_, mut world) = run_mem(world, async {
+        avatar::travel(&state, owner, Uuid::now_v7(), book(999_001, "train", None)).await
+    })
+    .await;
+    world.age_travel(owner, 3_600);
+    let (_, world) = run_mem(world, async { avatar::get_avatar(&state, owner).await }).await;
+    let (_, world) = run_mem(world, async { avatar::get_avatar(&state, owner).await }).await;
+    let notes = world.notes_for(owner);
+    assert_eq!(notes.iter().filter(|n| n.kind == "arrived").count(), 1);
+    let (days, _) = run_mem(world, async { avatar::diary(&state, owner, Some(7)).await }).await;
+    let facts: Vec<_> = days
+        .expect("diary")
+        .into_iter()
+        .flat_map(|day| day.facts)
+        .filter(|fact| fact["k"] == "arrived")
+        .collect();
+    assert_eq!(facts.len(), 1, "{facts:?}");
+    assert_eq!(facts[0]["city_id"], 999_001);
+}
+
+#[tokio::test]
+async fn actions_settle_an_arrived_trip_first() {
+    let state = state();
+    let (world, owner, _other) = cafe_world();
+    let (_, mut world) = run_mem(world, async {
+        avatar::travel(&state, owner, Uuid::now_v7(), book(999_001, "train", None)).await
+    })
+    .await;
+    world.age_travel(owner, 3_600);
+    let (patched, world) = run_mem(world, async {
+        avatar::patch_avatar(
+            &state,
+            owner,
+            Uuid::now_v7(),
+            crate::business::model::PatchAvatarRequest {
+                hobbies: None,
+                daily_budget: Some(500),
+            },
+        )
+        .await
+    })
+    .await;
+    let patched = patched.expect("patch");
+    assert!(patched["travel"].is_null(), "{patched}");
+    assert_eq!(patched["city_id"], 999_001);
+    assert_eq!(world.notes_for(owner).iter().filter(|n| n.kind == "arrived").count(), 1);
 }
 
 fn rules_unsped(state: &AppState, lon: f64, lat: f64, to_lon: f64, to_lat: f64) -> i64 {

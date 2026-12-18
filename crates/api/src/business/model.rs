@@ -72,6 +72,10 @@ pub(crate) struct TravelRequest {
     pub to_city_id: i64,
     /// Required for booking, absent on a quote.
     pub mode: Option<String>,
+    /// The fare the player was quoted, in centi-coins. A booking that would
+    /// cost more is refused with `price_changed`.
+    #[serde(default)]
+    pub max_fare: Option<i64>,
 }
 
 /// `POST /avatar/training`.

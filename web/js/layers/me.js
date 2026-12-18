@@ -11,20 +11,28 @@ import {
   ROAD_SNAP_M,
   TILE_Z,
   advanceCursor,
+  anchorOf,
   asMs,
   asleep,
   createRoadBook,
+  gameNowMs,
+  metersPerPixel,
+  realMsUntil,
+  tripFps,
   cursorLonLat,
   hash32,
   ingestRoads,
+  metersBetween,
   moodOf,
   packPath,
   routeLonLat,
+  travelProgress,
   walkStep,
 } from "./logic.js";
 import { disposeTree, fitSprite, hasCanvas, makeSprite, moodTexture, zzzTexture } from "./draw.js";
 
 const _out = { lon: 0, lat: 0 };
+const _trip = { lon: 0, lat: 0 };
 const _want = { lon: 0, lat: 0, kind: "", until: "", placeId: "", ok: false };
 
 function xyKey(x, y) {
@@ -52,6 +60,10 @@ export function createMe({ api, store, roads, requestRender }) {
   let wantLat = NaN;
   let wantKind = "";
   let accountSeed = 1;
+  let tripPollAt = 0;
+  let tripTimer = 0;
+  let tripSpeed = 0; // real-time ground speed of the current trip, m/s
+  let tripShownFps = 0; // redraw rate wanted while the avatar is on screen on a trip
   const pos = { lon: 0, lat: 0 };
 
   function ensureSprites(k) {
@@ -190,6 +202,24 @@ export function createMe({ api, store, roads, requestRender }) {
 
   function applyAvatar(next) {
     avatar = next;
+    clearTimeout(tripTimer);
+    const arriveMs = next?.travel ? Date.parse(next.travel.arrive) : NaN;
+    tripSpeed = 0;
+    tripShownFps = 0;
+    if (Number.isFinite(arriveMs)) {
+      // Ask the server where we ended up once the trip's own arrive time has passed (game time,
+      // mapped to the real clock through the server's clock anchor).
+      const anchor = anchorOf(next);
+      tripTimer = setTimeout(() => {
+        void refreshAvatar();
+        requestRender();
+      }, Math.max(2000, realMsUntil(anchor, arriveMs, Date.now()) + 500));
+      const t = next.travel;
+      const span = (arriveMs - Date.parse(t.depart)) / (anchor ? anchor.rate : 1) / 1000;
+      if (Array.isArray(t.from) && Array.isArray(t.to) && span > 0) {
+        tripSpeed = metersBetween(t.from[0], t.from[1], t.to[0], t.to[1]) / span;
+      }
+    }
     wantLon = NaN;
     const id = store?.get?.()?.me?.account?.account_id || next?.account_id || "me";
     accountSeed = hash32(id);
@@ -230,20 +260,43 @@ export function createMe({ api, store, roads, requestRender }) {
         if (root) root.visible = false;
         return;
       }
-      fillWant();
+      const tripU = avatar.travel ? travelProgress(avatar.travel, gameNowMs(anchorOf(avatar), Date.now()), _trip) : -1;
+      if (tripU >= 0) {
+        // On a trip the server's own depart/arrive times drive the position.
+        _want.ok = true;
+        _want.kind = "travel";
+        _want.lon = _trip.lon;
+        _want.lat = _trip.lat;
+        wantLon = NaN;
+        path = null;
+        pos.lon = _trip.lon;
+        pos.lat = _trip.lat;
+        placed = true;
+        tripShownFps = 0;
+        if (tripU >= 1 && now - tripPollAt > 4000) {
+          // The server settles arrival at the trip's own time; ask until it has.
+          tripPollAt = now;
+          void refreshAvatar();
+        }
+      } else {
+        fillWant();
+      }
       if (!_want.ok) return;
-      if (_want.lon !== wantLon || _want.lat !== wantLat || _want.kind !== wantKind || !path) {
+      if (tripU < 0 && (_want.lon !== wantLon || _want.lat !== wantLat || _want.kind !== wantKind || !path)) {
         wantLon = _want.lon;
         wantLat = _want.lat;
         wantKind = _want.kind;
         retarget(now);
       }
-      if (path && path.total > 0 && dt > 0 && cursor.dist < path.total) {
+      if (tripU < 0 && path && path.total > 0 && dt > 0 && cursor.dist < path.total) {
         const remain = path.total - cursor.dist;
         const secondsUntil = path.untilMs ? (path.untilMs - now) / 1000 : remain / 1.4;
         advanceCursor(path, cursor, walkStep(remain, secondsUntil, dt));
       }
-      if (path) cursorLonLat(path, cursor, _out);
+      if (tripU >= 0) {
+        _out.lon = _trip.lon;
+        _out.lat = _trip.lat;
+      } else if (path) cursorLonLat(path, cursor, _out);
       else {
         _out.lon = _want.lon;
         _out.lat = _want.lat;
@@ -260,6 +313,10 @@ export function createMe({ api, store, roads, requestRender }) {
         return;
       }
       reparent(rec);
+      if (tripU >= 0 && tripU < 1) {
+        const h = typeof window !== "undefined" ? window.innerHeight : 800;
+        tripShownFps = tripFps(tripSpeed, metersPerPixel(frame.zoom || 17, pos.lat, h));
+      }
       const p = rec.cal.to(pos.lon, pos.lat, 0);
       const ground = p.y || 0;
       faceSprite.position.set(p.x, ground, p.z);
@@ -298,6 +355,13 @@ export function createMe({ api, store, roads, requestRender }) {
     walking() {
       return !!(path && cursor.dist < path.total - 0.2);
     },
+    /**
+     * Frames per second a trip wants: 0 when the avatar is not on a trip or is off screen (the
+     * trip timer redraws once at the end), else about one frame per pixel it moves.
+     */
+    tripFps() {
+      return tripShownFps;
+    },
     pose() {
       return {
         lon: pos.lon,
@@ -310,6 +374,7 @@ export function createMe({ api, store, roads, requestRender }) {
       };
     },
     dispose() {
+      clearTimeout(tripTimer);
       if (root) disposeTree(root);
       root = null;
       chunks.clear();

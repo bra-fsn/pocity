@@ -54,6 +54,11 @@ pub async fn plot_at(state: &AppState, lon: f64, lat: f64) -> Result<Value, ApiE
 /// Returns [`ApiError`] when the account or its rows cannot be read.
 pub async fn me_view(state: &AppState, account: AccountId) -> Result<Value, ApiError> {
     let row = store::require_account(&state.db, account).await?;
+    // A trip past its arrive time is completed before the avatar is read.
+    match crate::avatar::settle(state, account).await {
+        Ok(()) | Err(ApiError::NotFound) => {}
+        Err(err) => return Err(err),
+    }
     let wallet = wallet(state, account).await?;
     let avatar_row = avatar_of(state, account).await?;
     let avatar = match &avatar_row {
@@ -501,6 +506,8 @@ async fn avatar_json(state: &AppState, row: &terra_db::avatars::Avatar) -> Resul
         "daily_budget": row.daily_budget.centi(),
         "activity": activity,
         "travel": travel,
+        "server_now": state.clock.now(),
+        "clock_rate": state.clock.acceleration(),
     }))
 }
 

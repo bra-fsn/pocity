@@ -88,6 +88,11 @@ pub struct TravelState {
     pub depart: DateTime<Utc>,
     /// Arrival time.
     pub arrive: DateTime<Utc>,
+    /// Idempotency key of the request that booked this trip. A retry of the
+    /// same request finds it here, which also covers free trips that post
+    /// nothing to the ledger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idem: Option<uuid::Uuid>,
 }
 
 impl TravelState {

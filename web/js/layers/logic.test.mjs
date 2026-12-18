@@ -664,3 +664,63 @@ test("a footpath that dead-ends on a street has nowhere to wait", () => {
   const roadAt = L.makeCarriageTest(street, K);
   for (let i = 0; i < 20; i++) assert.equal(L.itineraryFor(g, foot, "dead", i, "ped", { roadAt }), null);
 });
+
+test("travelProgress follows the server's depart and arrive times on the great circle", async () => {
+  const { travelProgress } = await import("./logic.js");
+  const trip = { from: [0, 0], to: [90, 0], depart: "2026-12-17T12:00:00Z", arrive: "2026-12-17T12:01:40Z" };
+  const t0 = Date.parse(trip.depart);
+  const out = { lon: 0, lat: 0 };
+  assert.equal(travelProgress(trip, t0 - 5000, out), 0);
+  assert.deepEqual(out, { lon: 0, lat: 0 });
+  assert.equal(travelProgress(trip, t0 + 50000, out), 0.5);
+  assert.ok(Math.abs(out.lon - 45) < 1e-9 && Math.abs(out.lat) < 1e-9, JSON.stringify(out));
+  assert.equal(travelProgress(trip, t0 + 3600000, out), 1);
+  assert.deepEqual(out, { lon: 90, lat: 0 });
+  assert.equal(travelProgress(null, t0, out), -1);
+  assert.equal(travelProgress({ ...trip, arrive: "nope" }, t0, out), -1);
+});
+
+test("great-circle interpolation crosses the antimeridian and bends over the poles", async () => {
+  const { greatCirclePoint, metersBetween } = await import("./logic.js");
+  const out = { lon: 0, lat: 0 };
+  greatCirclePoint(170, 0, -170, 0, 0.25, out);
+  assert.ok(Math.abs(out.lon - 175) < 1e-9 && Math.abs(out.lat) < 1e-9, JSON.stringify(out));
+  greatCirclePoint(170, 10, -170, 10, 0.5, out);
+  assert.ok(Math.abs(Math.abs(out.lon) - 180) < 1e-9 && out.lat > 10, JSON.stringify(out));
+  greatCirclePoint(0, 80, 180, 80, 0.5, out);
+  assert.ok(Math.abs(out.lat - 90) < 1e-9, JSON.stringify(out));
+  // Tokyo to San Francisco: the middle is far north of both, and half way by distance.
+  const tokyo = [139.69, 35.69];
+  const sf = [-122.42, 37.77];
+  greatCirclePoint(tokyo[0], tokyo[1], sf[0], sf[1], 0.5, out);
+  assert.ok(out.lat > 45, JSON.stringify(out));
+  const whole = metersBetween(tokyo[0], tokyo[1], sf[0], sf[1]);
+  assert.ok(Math.abs(metersBetween(tokyo[0], tokyo[1], out.lon, out.lat) - whole / 2) < whole * 1e-4);
+  greatCirclePoint(5, 5, 5, 5, 0.5, out);
+  assert.deepEqual(out, { lon: 5, lat: 5 });
+});
+
+test("the game clock follows the server anchor, accelerated or not", async () => {
+  const { clockAnchor, gameNowMs, realMsUntil, tripFps } = await import("./logic.js");
+  assert.equal(clockAnchor({}, 0), null);
+  assert.equal(gameNowMs(null, 123), 123);
+  const server = Date.parse("2026-12-17T12:00:00Z");
+  const a = clockAnchor({ server_now: "2026-12-17T12:00:00Z", clock_rate: 60 }, 1000);
+  assert.equal(gameNowMs(a, 1000), server);
+  assert.equal(gameNowMs(a, 2000), server + 60000); // one real second is a game minute
+  assert.equal(realMsUntil(a, server + 120000, 1000), 2000);
+  const plain = clockAnchor({ server_now: "2026-12-17T12:00:00Z", clock_rate: 1 }, 1000);
+  assert.equal(realMsUntil(plain, server + 5000, 1000), 5000);
+  // redraw rate follows the pixels moved
+  assert.equal(tripFps(0, 1), 2);
+  assert.equal(tripFps(10, 1), 10);
+  assert.equal(tripFps(10000, 1), 30);
+  assert.equal(tripFps(0.5, 1), 2);
+});
+
+test("a trip redraws at the rate the avatar moves, not at the walking rate", () => {
+  assert.equal(wantedFps(["trip"], { tripFps: 4 }), 4);
+  assert.equal(wantedFps(["trip"], { tripFps: 100 }), 30);
+  assert.equal(wantedFps(["trip"], { frozen: true, tripFps: 4 }), 0);
+  assert.equal(wantedFps(["trip"], { reduced: true, tripFps: 20 }), 2);
+});

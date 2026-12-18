@@ -499,23 +499,27 @@ pub async fn city_centre(tx: &mut Tx, city: i64) -> anyhow::Result<Option<(f64, 
 ///
 /// Only the changed columns are written, as deltas or compare-and-set (see
 /// [`terra_db::ticks`]), so an api change made during the hour survives.
-/// Skipped groups are logged and counted.
+/// Skipped groups are logged and counted. Returns `false` when the position
+/// group was skipped: the row moved (the api completed the trip, or redirected
+/// it) after the tick loaded it, so whatever the tick announced about that
+/// move must not be written.
 ///
 /// # Errors
 ///
 /// Returns an error when an update fails.
-pub async fn write_avatar(tx: &mut Tx, avatar: &AvatarRow) -> anyhow::Result<()> {
+pub async fn write_avatar(tx: &mut Tx, avatar: &AvatarRow) -> anyhow::Result<bool> {
     let Some(base) = avatar.base.as_deref() else {
-        return Ok(());
+        return Ok(true);
     };
     let changes = avatar_changes(base, avatar);
     let skipped = ticks::write_avatar_changes(tx, avatar.account_id, &changes).await?;
+    let position_applied = !skipped.contains(&"position");
     for group in skipped {
         metrics::counter!("terra_tick_write_skipped_total", "row" => "avatar", "group" => group)
             .increment(1);
         tracing::warn!(account = %avatar.account_id, group, "avatar changed during the hour; tick write skipped");
     }
-    Ok(())
+    Ok(position_applied)
 }
 
 /// The difference between the avatar as loaded and now.

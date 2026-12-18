@@ -440,6 +440,11 @@ impl NotifyQueue {
         self.items.push(notice.into());
     }
 
+    /// Keeps only the notifications `keep` accepts.
+    pub fn retain(&mut self, keep: impl FnMut(&Notice) -> bool) {
+        self.items.retain(keep);
+    }
+
     /// The queued rows.
     #[must_use]
     pub fn as_slice(&self) -> &[Notice] {

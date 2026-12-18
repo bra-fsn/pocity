@@ -3,6 +3,7 @@
 import "./messages.js";
 import { t as fallbackT } from "../../i18n.js";
 import { icon } from "../icons.js";
+import { anchorOf, gameNowMs, realMsUntil, travelProgress } from "../../layers/logic.js";
 import { requestMapPick } from "../mappick.js";
 import { renderFace } from "./face.js";
 import { panelIcon } from "./icons.js";
@@ -113,8 +114,26 @@ function setup(el, ctx) {
   function seed() {
     return ctx.store?.get?.()?.me?.account?.account_id || state.avatar?.account_id || "avatar";
   }
+  // The server settles a trip at its own arrive time, so ask once it has passed.
+  let arrivalTimer = 0;
+  let arrivalFor = "";
+  function armArrival() {
+    const arrive = state.avatar?.travel?.arrive || "";
+    if (arrive === arrivalFor) return;
+    arrivalFor = arrive;
+    clearTimeout(arrivalTimer);
+    const ms = Date.parse(arrive);
+    if (!Number.isFinite(ms)) return;
+    arrivalTimer = setTimeout(async () => {
+      arrivalFor = "";
+      if (dead || state.busy) return;
+      await load(false);
+      // Clock skew: the trip may not be done yet; armArrival then waits again.
+    }, Math.max(1500, realMsUntil(anchorOf(state.avatar), ms, Date.now()) + 600));
+  }
   function render() {
     if (dead) return;
+    armArrival();
     el.innerHTML = state.view === "travel" ? travelHTML() : state.view === "training" ? trainHTML() : mainHTML();
     if (!focused) {
       focusFirst(el);
@@ -180,7 +199,7 @@ function setup(el, ctx) {
       ${state.notice ? `<p class="p-note" role="status">${esc(state.notice)}</p>` : ""}
       <div class="p-actions">
         <button type="button" class="p-btn" data-act="find">${icon("map", 18)}${esc(tr("panel.avatar.findMe"))}</button>
-        <button type="button" class="p-btn" data-act="go-travel">${esc(tr("panel.avatar.travel"))}</button>
+        <button type="button" class="p-btn" data-act="go-travel">${esc(tr(a.travel ? "panel.avatar.travelChange" : "panel.avatar.travel"))}</button>
         <button type="button" class="p-btn" data-act="go-train">${esc(tr("panel.avatar.training"))}</button>
       </div>`;
   }
@@ -348,7 +367,11 @@ function setup(el, ctx) {
     }
     if (act === "find") {
       const a = state.avatar;
-      if (a && Number.isFinite(Number(a.lon)) && Number.isFinite(Number(a.lat))) {
+      const spot = { lon: 0, lat: 0 };
+      if (a?.travel && travelProgress(a.travel, gameNowMs(anchorOf(a), Date.now()), spot) >= 0) {
+        // On a trip the avatar is on the line between the endpoints, not at its start.
+        ctx.flyTo?.({ lon: spot.lon, lat: spot.lat, zoom: 17 });
+      } else if (a && Number.isFinite(Number(a.lon)) && Number.isFinite(Number(a.lat))) {
         ctx.flyTo?.({ lon: Number(a.lon), lat: Number(a.lat), zoom: 17 });
       } else ctx.toast?.(tr("panel.avatar.where"), "warn");
       return;
@@ -412,7 +435,11 @@ function setup(el, ctx) {
       if (!state.dest || !state.mode || state.busy) return;
       state.busy = "travel"; state.error = ""; render();
       try {
-        state.avatar = await callApi(ctx.api, "travel", [state.dest.id, state.mode]);
+        // The fare the player saw; the position moves while redirecting, so allow a little drift then.
+        const quoted = state.quotes.find((q) => q.mode === state.mode);
+        const drift = state.avatar?.travel ? 1.1 : 1;
+        const maxFare = quoted && Number.isFinite(Number(quoted.fare)) ? Math.ceil(Number(quoted.fare) * drift) : undefined;
+        state.avatar = await callApi(ctx.api, "travel", [state.dest.id, state.mode, maxFare]);
         if (state.avatar && state.dest.name && state.avatar.travel && !state.avatar.travel.city_name) {
           state.avatar = { ...state.avatar, travel: { ...state.avatar.travel, city_name: state.dest.name } };
         }
@@ -479,6 +506,7 @@ function setup(el, ctx) {
     dead = true;
     cancelPick?.();
     clearTimeout(timer);
+    clearTimeout(arrivalTimer);
     release();
     off?.();
   };

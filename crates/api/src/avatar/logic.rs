@@ -3,6 +3,7 @@
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use serde::Serialize;
 use serde_json::Value;
+use terra_core::cel::CompiledBundle;
 use terra_core::domain::{
     AccountId, ActivityKind, BusinessId, CityId, CivicKind, DailySlot, Hobby, Housing, LonLat,
     PlotId, PoiId, Training, TravelMode, TravelState,
@@ -41,7 +42,19 @@ struct AvatarOut {
     hobbies: Vec<Hobby>,
     daily_budget: i64,
     activity: Option<Value>,
-    travel: Option<TravelState>,
+    travel: Option<TravelOut>,
+    /// Game time when this was built, and how many game seconds pass per
+    /// real second, so the client can place a trip on its own clock.
+    server_now: DateTime<Utc>,
+    clock_rate: u32,
+}
+
+/// A trip with the destination's name, so the client can say where to.
+#[derive(Debug, Serialize)]
+struct TravelOut {
+    #[serde(flatten)]
+    state: TravelState,
+    city_name: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -110,8 +123,9 @@ pub(crate) async fn travel_quote(
     let compiled = host::bundle(state);
     let econ = Econ::new(&compiled);
     let avatar = load_avatar(&mut store, account).await?;
+    let from = current_position(&avatar, host::now(state));
     let city = destination(&mut store, body.to_city_id).await?;
-    let offers = econ.travel((avatar.lon, avatar.lat), (city.lon, city.lat))?;
+    let offers = econ.travel(from, (city.lon, city.lat))?;
     store.commit().await?;
     Ok(offers
         .into_iter()
@@ -134,7 +148,7 @@ pub(crate) async fn travel(
     let compiled = host::bundle(state);
     let econ = Econ::new(&compiled);
     let now = host::now(state);
-    travel_in(&mut store, &econ, account, idem, &body, now).await?;
+    travel_in(&mut store, &compiled, &econ, account, idem, &body, now).await?;
     let view = view_of(&mut store, state, account).await?;
     store.commit().await?;
     crate::events::player_state(state, account, serde_json::json!({ "avatar": view })).await;
@@ -169,7 +183,7 @@ pub(crate) async fn patch_avatar(
     let mut store = Store::begin(state).await?;
     let compiled = host::bundle(state);
     let econ = Econ::new(&compiled);
-    patch_in(&mut store, &econ, account, &body).await?;
+    patch_in(&mut store, &econ, account, &body, host::now(state)).await?;
     let view = view_of(&mut store, state, account).await?;
     store.commit().await?;
     crate::events::player_state(state, account, serde_json::json!({ "avatar": view })).await;
@@ -341,6 +355,7 @@ async fn view_of(
 ) -> Result<Value, ApiError> {
     let compiled = host::bundle(state);
     let econ = Econ::new(&compiled);
+    settle_arrival(store, &compiled, account, host::now(state)).await?;
     let avatar = load_avatar(store, account).await?;
     let mood = econ.mood(avatar.needs)?;
     let workplace = workplace_json(store, &econ, &avatar).await?;
@@ -349,6 +364,13 @@ async fn view_of(
         school_poi: training.school_poi.clone(),
         until: training.until,
     });
+    let travel = match &avatar.travel {
+        Some(state) => Some(TravelOut {
+            city_name: store.city(state.to_city).await?.map(|city| city.name),
+            state: state.clone(),
+        }),
+        None => None,
+    };
     let view = AvatarOut {
         city_id: avatar.city_id,
         lon: avatar.lon,
@@ -366,7 +388,9 @@ async fn view_of(
         hobbies: avatar.hobbies.clone(),
         daily_budget: avatar.daily_budget,
         activity: avatar.activity.clone(),
-        travel: avatar.travel.clone(),
+        travel,
+        server_now: host::now(state),
+        clock_rate: state.clock.acceleration(),
     };
     serde_json::to_value(view).map_err(fail::internal)
 }
@@ -414,7 +438,7 @@ async fn nudge_in(
     place_id: &str,
     now: DateTime<Utc>,
 ) -> Result<(), ApiError> {
-    let mut avatar = load_avatar(store, account).await?;
+    let mut avatar = lock_settled(store, econ.compiled(), account, now).await?;
     let city = store
         .city(avatar.city_id)
         .await?
@@ -478,8 +502,179 @@ async fn resolve_place(
     Err(ApiError::NotFound)
 }
 
+/// Where the avatar is at `now`: the great-circle point of an unfinished
+/// trip, the destination of a finished one, or the stored position.
+pub(crate) fn current_position(avatar: &AvatarSnap, now: DateTime<Utc>) -> (f64, f64) {
+    match &avatar.travel {
+        Some(travel) => position_at(travel, now),
+        None => (avatar.lon, avatar.lat),
+    }
+}
+
+/// The point `now` falls on along `travel`, clamped to its endpoints. The
+/// route is the great circle between them, the same line the fare distance
+/// (haversine) follows, and the client draws it the same way.
+pub(crate) fn position_at(travel: &TravelState, now: DateTime<Utc>) -> (f64, f64) {
+    let total = (travel.arrive - travel.depart).num_milliseconds();
+    let done = (now - travel.depart).num_milliseconds();
+    if total <= 0 || done >= total {
+        return (travel.to.0, travel.to.1);
+    }
+    if done <= 0 {
+        return (travel.from.0, travel.from.1);
+    }
+    // Both are small millisecond counts, so the f64 ratio is exact enough.
+    #[allow(clippy::cast_precision_loss)]
+    let u = done as f64 / total as f64;
+    great_circle_point((travel.from.0, travel.from.1), (travel.to.0, travel.to.1), u)
+}
+
+fn unit_vector(lon: f64, lat: f64) -> [f64; 3] {
+    let (lon, lat) = (lon.to_radians(), lat.to_radians());
+    [lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()]
+}
+
+/// The point a fraction `u` (0..=1) of the way along the great circle from
+/// `from` to `to`, both `(lon, lat)` degrees. Spherical interpolation, so a
+/// trip across the antimeridian or over a pole stays on the shortest route.
+pub(crate) fn great_circle_point(from: (f64, f64), to: (f64, f64), u: f64) -> (f64, f64) {
+    let a = unit_vector(from.0, from.1);
+    let b = unit_vector(to.0, to.1);
+    let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+    let sin_omega = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+    if sin_omega < 1e-12 {
+        // The same point, or exactly opposite points with no single route.
+        return (
+            from.0 + (to.0 - from.0) * u,
+            from.1 + (to.1 - from.1) * u,
+        );
+    }
+    let omega = sin_omega.atan2(dot);
+    let wa = ((1.0 - u) * omega).sin() / omega.sin();
+    let wb = (u * omega).sin() / omega.sin();
+    let v = [
+        wa * a[0] + wb * b[0],
+        wa * a[1] + wb * b[1],
+        wa * a[2] + wb * b[2],
+    ];
+    let lat = v[2].atan2(v[0].hypot(v[1])).to_degrees();
+    let lon = v[1].atan2(v[0]).to_degrees();
+    (lon, lat)
+}
+
+/// Completes a trip whose own arrival time has passed: the avatar is at the
+/// destination city centre with no travel and no routine step. Returns the
+/// city it arrived in, or `None` when there was nothing to complete. Only the
+/// snapshot changes; [`arrival_effects`] does the writes around it.
+pub(crate) fn apply_arrival(avatar: &mut AvatarSnap, now: DateTime<Utc>) -> Option<CityId> {
+    let travel = avatar.travel.as_ref().filter(|t| t.arrive <= now)?;
+    let (to, city) = (travel.to, travel.to_city);
+    avatar.city_id = city;
+    avatar.lon = to.0;
+    avatar.lat = to.1;
+    avatar.travel = None;
+    avatar.activity = None;
+    Some(city)
+}
+
+/// What the tick does when a traveller arrives: the city gets its state and
+/// joins the active list, and the player gets the notification and the diary
+/// fact (on the destination's local date). Whoever completes the trip does
+/// this once: the api under the row lock, or the tick when its own
+/// compare-and-set on the position applied.
+async fn arrival_effects(
+    store: &mut Store<'_>,
+    compiled: &CompiledBundle,
+    account: AccountId,
+    city: CityId,
+    now: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    store
+        .activate_city(city, &crate::civic::city_defaults(compiled.bundle()))
+        .await?;
+    store
+        .notify(
+            account,
+            "arrived",
+            serde_json::json!({ "city_id": city.get() }),
+        )
+        .await?;
+    let tz = store
+        .city(city)
+        .await?
+        .map_or_else(|| String::from("UTC"), |row| row.tz);
+    let day = rules::local_date(now, &tz)?;
+    store
+        .diary_fact(
+            account,
+            day,
+            serde_json::json!({ "k": "arrived", "city_id": city.get() }),
+        )
+        .await
+}
+
+/// Locks the avatar row and completes an arrived trip under that lock, saving
+/// it, so every action works on the settled avatar and the effects happen
+/// once. The caller keeps the returned snapshot and saves its own changes.
+async fn lock_settled(
+    store: &mut Store<'_>,
+    compiled: &CompiledBundle,
+    account: AccountId,
+    now: DateTime<Utc>,
+) -> Result<AvatarSnap, ApiError> {
+    let mut avatar = store
+        .avatar_for_update(account)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    if let Some(city) = apply_arrival(&mut avatar, now) {
+        arrival_effects(store, compiled, account, city, now).await?;
+        store.save_avatar(&avatar).await?;
+    }
+    Ok(avatar)
+}
+
+/// Arrival at the trip's own time, not at the end of the game hour: the tick
+/// still completes trips as a backstop, but a read or an action that finds an
+/// arrived trip settles it first.
+async fn settle_arrival(
+    store: &mut Store<'_>,
+    compiled: &CompiledBundle,
+    account: AccountId,
+    now: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    let due = store
+        .avatar(account)
+        .await?
+        .is_some_and(|avatar| avatar.travel.as_ref().is_some_and(|t| t.arrive <= now));
+    if due {
+        lock_settled(store, compiled, account, now).await?;
+    }
+    Ok(())
+}
+
+/// Settles an arrived trip on its own, for reads outside this module.
+pub(crate) async fn settle(state: &AppState, account: AccountId) -> Result<(), ApiError> {
+    let mut store = Store::begin(state).await?;
+    let compiled = host::bundle(state);
+    settle_arrival(&mut store, &compiled, account, host::now(state)).await?;
+    store.commit().await
+}
+
+/// Books a trip from wherever the avatar is now. A trip in progress is
+/// redirected: the avatar leaves from its interpolated position, the fare
+/// already paid is not refunded, and the new fare is charged in full for the
+/// remaining distance. A request that quoted a price (`max_fare`) is refused
+/// with `price_changed` when the booking would cost more. A retry with the
+/// same idempotency key finds its own trip (or its ledger row) and changes
+/// nothing.
 async fn travel_in(
     store: &mut Store<'_>,
+    compiled: &CompiledBundle,
     econ: &Econ<'_>,
     account: AccountId,
     idem: Uuid,
@@ -487,13 +682,21 @@ async fn travel_in(
     now: DateTime<Utc>,
 ) -> Result<(), ApiError> {
     // The row lock makes a second request wait for the first and see its
-    // travel state, so the check below is reliable.
+    // travel state, so the state read below is reliable.
     let mut avatar = store
         .avatar_for_update(account)
         .await?
         .ok_or(ApiError::NotFound)?;
-    if avatar.travel.is_some() {
-        return Err(ApiError::Conflict);
+    if avatar.travel.as_ref().is_some_and(|t| t.idem == Some(idem)) {
+        return Ok(());
+    }
+    // Nothing is written until the fare is charged: a replay returns above or
+    // at the charge below and leaves the row as it found it.
+    let arrived = apply_arrival(&mut avatar, now);
+    if let Some(travel) = avatar.travel.take() {
+        let (lon, lat) = position_at(&travel, now);
+        avatar.lon = lon;
+        avatar.lat = lat;
     }
     let mode = body
         .mode
@@ -506,7 +709,10 @@ async fn travel_in(
     let offer = offers
         .iter()
         .find(|item| item.mode == mode)
-        .ok_or_else(|| fail::validation("mode"))?;
+        .ok_or(ApiError::ModeUnavailable)?;
+    if body.max_fare.is_some_and(|max| offer.fare > max) {
+        return Err(ApiError::PriceChanged);
+    }
     let charged = store
         .charge(
             account,
@@ -520,6 +726,9 @@ async fn travel_in(
         // Another attempt of this request already paid and set off.
         return Ok(());
     }
+    if let Some(done) = arrived {
+        arrival_effects(store, compiled, account, done, now).await?;
+    }
     let arrive = now
         .checked_add_signed(TimeDelta::seconds(offer.duration_s))
         .ok_or_else(|| fail::internal("arrival time overflow"))?;
@@ -530,6 +739,7 @@ async fn travel_in(
         mode,
         depart: now,
         arrive,
+        idem: Some(idem),
     });
     store.save_avatar(&avatar).await
 }
@@ -542,10 +752,7 @@ async fn train_in(
     profession_id: &str,
     now: DateTime<Utc>,
 ) -> Result<(), ApiError> {
-    let mut avatar = store
-        .avatar_for_update(account)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    let mut avatar = lock_settled(store, econ.compiled(), account, now).await?;
     if avatar.training.is_some() {
         return Err(ApiError::Conflict);
     }
@@ -601,8 +808,9 @@ async fn patch_in(
     econ: &Econ<'_>,
     account: AccountId,
     body: &PatchAvatarRequest,
+    now: DateTime<Utc>,
 ) -> Result<(), ApiError> {
-    let mut avatar = load_avatar(store, account).await?;
+    let mut avatar = lock_settled(store, econ.compiled(), account, now).await?;
     if let Some(hobbies) = &body.hobbies {
         avatar.hobbies = parse_hobbies(econ, hobbies)?;
     }
@@ -779,7 +987,7 @@ async fn choose_in(
     let slot = slot_text
         .parse::<DailySlot>()
         .map_err(|_| fail::validation("slot"))?;
-    let mut avatar = load_avatar(store, account).await?;
+    let mut avatar = lock_settled(store, econ.compiled(), account, now).await?;
     let city = store
         .city(avatar.city_id)
         .await?
@@ -847,4 +1055,77 @@ async fn destination(
 
 async fn load_avatar(store: &mut Store<'_>, account: AccountId) -> Result<AvatarSnap, ApiError> {
     store.avatar(account).await?.ok_or(ApiError::NotFound)
+}
+
+#[cfg(test)]
+mod travel_tests {
+    use super::*;
+    use terra_core::domain::TravelMode;
+
+    fn trip_between(from: (f64, f64), to: (f64, f64)) -> TravelState {
+        let depart = DateTime::parse_from_rfc3339("2026-12-17T12:00:00Z")
+            .expect("time")
+            .with_timezone(&Utc);
+        TravelState {
+            from: LonLat(from.0, from.1),
+            to: LonLat(to.0, to.1),
+            to_city: CityId::new(7),
+            mode: TravelMode::Train,
+            depart,
+            arrive: depart + TimeDelta::seconds(100),
+            idem: None,
+        }
+    }
+
+    fn close(a: (f64, f64), b: (f64, f64)) -> bool {
+        (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6
+    }
+
+    #[test]
+    fn position_follows_the_great_circle_and_clamps() {
+        let t = trip_between((0.0, 0.0), (90.0, 0.0));
+        assert_eq!(position_at(&t, t.depart - TimeDelta::seconds(5)), (0.0, 0.0));
+        assert!(close(position_at(&t, t.depart + TimeDelta::seconds(50)), (45.0, 0.0)));
+        assert_eq!(position_at(&t, t.arrive), (90.0, 0.0));
+        assert_eq!(position_at(&t, t.arrive + TimeDelta::hours(2)), (90.0, 0.0));
+    }
+
+    #[test]
+    fn zero_length_trip_is_at_the_destination() {
+        let mut t = trip_between((10.0, 40.0), (20.0, 50.0));
+        t.arrive = t.depart;
+        assert_eq!(position_at(&t, t.depart), (20.0, 50.0));
+    }
+
+    #[test]
+    fn crossing_the_antimeridian_stays_on_the_short_way() {
+        let mid = great_circle_point((170.0, 10.0), (-170.0, 10.0), 0.5);
+        assert!((mid.0.abs() - 180.0).abs() < 1e-6, "{mid:?}");
+        assert!(mid.1 > 10.0, "great circle bulges poleward: {mid:?}");
+        let quarter = great_circle_point((170.0, 0.0), (-170.0, 0.0), 0.25);
+        assert!(close(quarter, (175.0, 0.0)), "{quarter:?}");
+    }
+
+    #[test]
+    fn a_high_latitude_trip_goes_over_the_pole() {
+        let mid = great_circle_point((0.0, 80.0), (180.0, 80.0), 0.5);
+        assert!((mid.1 - 90.0).abs() < 1e-6, "{mid:?}");
+    }
+
+    #[test]
+    fn tokyo_to_san_francisco_is_not_a_straight_line_on_the_map() {
+        let tokyo = (139.69, 35.69);
+        let sf = (-122.42, 37.77);
+        let mid = great_circle_point(tokyo, sf, 0.5);
+        assert!(mid.1 > 45.0, "{mid:?}");
+        let total = rules::distance_m(tokyo, sf);
+        let split = rules::distance_m(tokyo, mid) + rules::distance_m(mid, sf);
+        assert!((split - total).abs() < 1.0, "{split} vs {total}");
+        assert!((rules::distance_m(tokyo, mid) - total / 2.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn identical_endpoints_do_not_divide_by_zero() {
+        assert!(close(great_circle_point((5.0, 5.0), (5.0, 5.0), 0.5), (5.0, 5.0)));
+    }
 }

@@ -744,6 +744,18 @@ impl World {
         });
     }
 
+    /// Moves a trip into the past by `secs`, as if that much time had gone by.
+    pub(crate) fn age_travel(&mut self, account: AccountId, secs: i64) {
+        if let Some(travel) = self
+            .avatars
+            .get_mut(&account)
+            .and_then(|avatar| avatar.travel.as_mut())
+        {
+            travel.depart -= chrono::TimeDelta::seconds(secs);
+            travel.arrive -= chrono::TimeDelta::seconds(secs);
+        }
+    }
+
     pub(crate) fn notes_for(&self, account: AccountId) -> Vec<Note> {
         self.notes
             .iter()

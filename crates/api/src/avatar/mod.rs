@@ -4,5 +4,5 @@ mod logic;
 
 pub(crate) use logic::{
     choices, choose, diary, friends, get_avatar, nudge, passport, patch_avatar, places, publish,
-    quit, train, travel, travel_quote,
+    quit, settle, train, travel, travel_quote,
 };

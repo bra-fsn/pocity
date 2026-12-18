@@ -4,6 +4,7 @@ import { clock } from "../clock.js";
 import { clockText } from "./localtime.js";
 import { onLangChange, t, getLang, setLang, bindLanguageSelect } from "../i18n.js";
 import { api, probeApi } from "../net/api.js";
+import { anchorOf, gameNowMs, travelProgress } from "../layers/logic.js";
 import { isDevHost, probeDelay } from "../net/backend.js";
 import { rt, setBackendMode } from "../net/rt.js";
 import { isMocking, completeMockLogin } from "../net/mock.js";
@@ -326,7 +327,10 @@ export function createHud({ root = document.body } = {}) {
   node("findme").addEventListener("click", () => {
     const avatar = store.get().me?.avatar;
     if (!avatar || !Number.isFinite(avatar.lon)) return;
-    flyTo({ lon: avatar.lon, lat: avatar.lat, zoom: 17, name: store.get().me?.account?.display_name });
+    const spot = { lon: avatar.lon, lat: avatar.lat };
+    // On a trip the avatar is on the route, not at its start.
+    if (avatar.travel) travelProgress(avatar.travel, gameNowMs(anchorOf(avatar), Date.now()), spot);
+    flyTo({ lon: spot.lon, lat: spot.lat, zoom: 17, name: store.get().me?.account?.display_name });
   });
 
   function togglePop(pop, other) {

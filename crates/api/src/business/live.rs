@@ -558,6 +558,25 @@ pub(crate) async fn friends(
         .collect())
 }
 
+pub(crate) async fn diary_fact(
+    tx: &mut Tx<'_>,
+    account: AccountId,
+    day: NaiveDate,
+    fact: Value,
+) -> Result<(), ApiError> {
+    Ok(bond::append_facts(tx, account, day, &[fact]).await?)
+}
+
+pub(crate) async fn activate_city(
+    tx: &mut Tx<'_>,
+    city: CityId,
+    defaults: &cities::CityDefaults,
+) -> Result<(), ApiError> {
+    cities::ensure_state(tx, city, defaults).await?;
+    cities::mark_active(tx, city).await?;
+    Ok(())
+}
+
 pub(crate) async fn notify(
     tx: &mut Tx<'_>,
     account: AccountId,

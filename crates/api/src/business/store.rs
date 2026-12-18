@@ -420,6 +420,40 @@ impl<'a> Store<'a> {
         }
     }
 
+    /// Makes sure the city has its state row and is on the tick's active list,
+    /// as the tick does when a traveller arrives.
+    pub(crate) async fn activate_city(
+        &mut self,
+        city: CityId,
+        defaults: &terra_db::cities::CityDefaults,
+    ) -> Result<(), ApiError> {
+        via!(
+            self,
+            draft => {
+                let _ = (draft, city, defaults);
+                Ok(())
+            },
+            tx => super::live::activate_city(tx, city, defaults).await
+        )
+    }
+
+    /// Appends one diary fact on `day`.
+    pub(crate) async fn diary_fact(
+        &mut self,
+        account: AccountId,
+        day: NaiveDate,
+        fact: Value,
+    ) -> Result<(), ApiError> {
+        via!(
+            self,
+            draft => {
+                draft.fact(account, day, fact);
+                Ok(())
+            },
+            tx => super::live::diary_fact(tx, account, day, fact).await
+        )
+    }
+
     pub(crate) async fn notify(
         &mut self,
         account: AccountId,

@@ -9,6 +9,7 @@ const en = {
   "err.rate_limited": "Too many requests. Try again in {retry_after}s.",
   "err.insufficient_funds": "You need {needed} more.",
   "err.price_changed": "The price changed. Take another look.",
+  "err.mode_unavailable": "That way of travelling isn't offered for the distance left.",
   "err.not_for_sale": "This isn't for sale.",
   "err.public_building": "Public buildings aren't for sale.",
   "err.already_owned": "Someone already owns this.",

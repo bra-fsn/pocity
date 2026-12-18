@@ -106,17 +106,19 @@ export function installLayers(city, ctx) {
     if (gate.due(now, fps)) {
       try { city.requestRender?.(true); } catch { /* ignore */ }
     }
-    raf = requestAnimationFrame(loop);
+    if (!raf) raf = requestAnimationFrame(loop); // an update inside the render may have poked already
   }
 
   function animFpsNow(now) {
     const kinds = [];
     if (crowd.wantsFrames?.()) kinds.push("crowd");
     if (me.walking?.()) kinds.push("walk");
+    const tripRate = me.tripFps?.() || 0;
+    if (tripRate > 0) kinds.push("trip");
     if (broken.hasSigns?.()) kinds.push("sign");
     if (auctions.outbid?.size) kinds.push("pulse");
     if (!kinds.length) return 0;
-    return wantedFps(kinds, { reduced: prefersReducedMotion(), frozen: !!clock.frozen, idle: idle.idle(now) });
+    return wantedFps(kinds, { reduced: prefersReducedMotion(), frozen: !!clock.frozen, idle: idle.idle(now), tripFps: tripRate });
   }
 
   function onInput() {
@@ -146,6 +148,7 @@ export function installLayers(city, ctx) {
       if (!fn) return;
       const t0 = performance.now();
       fn(frame);
+      poke(); // an update can start an animation (the avatar coming on screen mid-trip)
       const ms = performance.now() - t0;
       stat.last = ms;
       if (ms > stat.max) stat.max = ms;

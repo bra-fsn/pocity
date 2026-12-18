@@ -46,6 +46,9 @@ pub enum ApiError {
     /// The quoted price moved.
     #[error("price changed")]
     PriceChanged,
+    /// The travel mode cannot be booked for the distance left.
+    #[error("mode unavailable")]
+    ModeUnavailable,
     /// The plot is not on the market.
     #[error("not for sale")]
     NotForSale,
@@ -150,6 +153,7 @@ impl ApiError {
             Self::RateLimited { .. } => "rate_limited",
             Self::InsufficientFunds { .. } => "insufficient_funds",
             Self::PriceChanged => "price_changed",
+            Self::ModeUnavailable => "mode_unavailable",
             Self::NotForSale => "not_for_sale",
             Self::PublicBuilding => "public_building",
             Self::AlreadyOwned => "already_owned",
@@ -190,6 +194,7 @@ impl ApiError {
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::InsufficientFunds { .. }
             | Self::PriceChanged
+            | Self::ModeUnavailable
             | Self::NotForSale
             | Self::PublicBuilding
             | Self::AlreadyOwned

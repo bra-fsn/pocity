@@ -177,7 +177,9 @@ export const api = {
   avatar: () => call("GET", "/avatar"),
   nudge: (placeId) => call("POST", "/avatar/nudge", { body: { place_id: placeId } }),
   travelQuote: (toCityId) => call("POST", "/avatar/travel/quote", { body: { to_city_id: toCityId } }),
-  travel: (toCityId, mode) => call("POST", "/avatar/travel", { body: { to_city_id: toCityId, mode } }),
+  travel: (toCityId, mode, maxFare) => call("POST", "/avatar/travel", {
+    body: maxFare == null ? { to_city_id: toCityId, mode } : { to_city_id: toCityId, mode, max_fare: maxFare },
+  }),
   training: (profession) => call("POST", "/avatar/training", { body: { profession } }),
   updateAvatar: (patch) => call("PATCH", "/avatar", { body: patch }),
   choices: () => call("GET", "/avatar/choices"),

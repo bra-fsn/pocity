@@ -905,6 +905,108 @@ export function cursorLonLat(path, cursor, out) {
   return out;
 }
 
+const DEG = Math.PI / 180;
+
+function unitVec(lon, lat) {
+  const lo = lon * DEG;
+  const la = lat * DEG;
+  return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)];
+}
+
+/**
+ * The point a fraction u (0..1) along the great circle from [lon0, lat0] to [lon1, lat1]
+ * (spherical interpolation, like the server). Writes into `out`.
+ */
+export function greatCirclePoint(lon0, lat0, lon1, lat1, u, out) {
+  const a = unitVec(lon0, lat0);
+  const b = unitVec(lon1, lat1);
+  const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cx = a[1] * b[2] - a[2] * b[1];
+  const cy = a[2] * b[0] - a[0] * b[2];
+  const cz = a[0] * b[1] - a[1] * b[0];
+  const sinO = Math.sqrt(cx * cx + cy * cy + cz * cz);
+  if (sinO < 1e-12) {
+    out.lon = lon0 + (lon1 - lon0) * u;
+    out.lat = lat0 + (lat1 - lat0) * u;
+    return out;
+  }
+  const omega = Math.atan2(sinO, dot);
+  const wa = Math.sin((1 - u) * omega) / sinO;
+  const wb = Math.sin(u * omega) / sinO;
+  const x = wa * a[0] + wb * b[0];
+  const y = wa * a[1] + wb * b[1];
+  const z = wa * a[2] + wb * b[2];
+  out.lat = Math.atan2(z, Math.hypot(x, y)) / DEG;
+  out.lon = Math.atan2(y, x) / DEG;
+  return out;
+}
+
+/**
+ * Where a server trip is at `nowMs` (game time, see gameNowMs), on the great circle between
+ * `travel.from` and `travel.to` ([lon, lat]) as the server computes it. Writes into `out` and
+ * returns the progress 0..1, or -1 when the trip is missing or malformed.
+ */
+export function travelProgress(travel, nowMs, out) {
+  if (!travel || !Array.isArray(travel.from) || !Array.isArray(travel.to)) return -1;
+  const depart = Date.parse(travel.depart);
+  const arrive = Date.parse(travel.arrive);
+  const [lon0, lat0] = travel.from;
+  const [lon1, lat1] = travel.to;
+  if (![depart, arrive, lon0, lat0, lon1, lat1].every(Number.isFinite)) return -1;
+  const span = arrive - depart;
+  const u = span > 0 ? Math.min(1, Math.max(0, (nowMs - depart) / span)) : 1;
+  if (u <= 0) {
+    out.lon = lon0;
+    out.lat = lat0;
+  } else if (u >= 1) {
+    out.lon = lon1;
+    out.lat = lat1;
+  } else {
+    greatCirclePoint(lon0, lat0, lon1, lat1, u, out);
+  }
+  return u;
+}
+
+/**
+ * Ties the server's game clock to the client's: server_now / clock_rate come with the avatar
+ * (game seconds per real second, above 1 only in an accelerated run). `receivedMs` is when it
+ * arrived. Without them the game clock is taken to be the real one.
+ */
+export function clockAnchor(avatar, receivedMs) {
+  const server = Date.parse(avatar && avatar.server_now);
+  if (!Number.isFinite(server)) return null;
+  const rate = Number(avatar.clock_rate);
+  return { server, real: receivedMs, rate: Number.isFinite(rate) && rate >= 1 ? rate : 1 };
+}
+
+/** Game time (ms) at real time `realMs`. */
+export function gameNowMs(anchor, realMs) {
+  if (!anchor) return realMs;
+  return anchor.server + (realMs - anchor.real) * anchor.rate;
+}
+
+/** Real milliseconds until game time `gameMs` (negative when it has passed). */
+export function realMsUntil(anchor, gameMs, realMs) {
+  return (gameMs - gameNowMs(anchor, realMs)) / (anchor ? anchor.rate : 1);
+}
+
+const anchors = new WeakMap();
+/** The clock anchor of an avatar object, fixed the first time it is asked for (on receipt). */
+export function anchorOf(avatar, realMs = Date.now()) {
+  if (!avatar || typeof avatar !== "object") return null;
+  if (!anchors.has(avatar)) anchors.set(avatar, clockAnchor(avatar, realMs));
+  return anchors.get(avatar);
+}
+
+/**
+ * Redraw rate for the avatar on a trip: one frame per pixel moved on screen, between 2 and
+ * `maxFps`. `metersPerSecond` is the real-time ground speed, `metersPerPixel` the map scale.
+ */
+export function tripFps(metersPerSecond, metersPerPixel, maxFps = 30) {
+  if (!(metersPerSecond > 0) || !(metersPerPixel > 0)) return 2;
+  return Math.min(maxFps, Math.max(2, metersPerSecond / metersPerPixel));
+}
+
 export function activityTarget(avatar, places) {
   if (!avatar) return null;
   const a = avatar.activity;
@@ -1800,6 +1902,7 @@ export const ANIM = {
   pulse: { fps: 8, decorative: true }, // outbid auction pin pulse
   crowd: { fps: 15, decorative: false },
   walk: { fps: 30, decorative: false }, // the player's avatar, user-driven and short-lived
+  trip: { fps: 30, decorative: false }, // the avatar on a long trip: env.tripFps (see tripFps) caps it
 };
 export const CROWD_REDUCED_FPS = 2;
 export const IDLE_PAUSE_MS = 20_000;
@@ -1816,6 +1919,7 @@ export function animFps(kind, env = {}) {
   if (!a) return 0;
   if (env.frozen) return 0; // time does not advance, so neither does a walk
   if (kind === "walk") return a.fps;
+  if (kind === "trip") return env.reduced ? CROWD_REDUCED_FPS : Math.min(a.fps, env.tripFps > 0 ? env.tripFps : CROWD_REDUCED_FPS);
   if (a.decorative) return env.reduced || env.idle ? 0 : a.fps;
   if (kind === "crowd" && env.reduced) return CROWD_REDUCED_FPS;
   return a.fps;
